@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Upgrade pinned Pi and reusable extension targets to 1.8.0. Rebuild and upgrade
+  service-configured clients and their configuration/audit service together:
+  bootstrap and policy inspection now require model schema `pi-1.8.0`.
+  Policy schema 16, service API 1, rules 12 and audit records 7 are unchanged.
+  ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
+- Administrative catalogs using `openrouter-images` for the chat-completions
+  image endpoint must rename that API to `openrouter-chat-images`. In Pi 1.8.0,
+  `openrouter-images` selects the separate `/images` endpoint. This applies to
+  both local and service-supplied catalogs.
+  ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
+
 ### Added
 
 - Build a native macOS Installer package for service distributions, with a
@@ -12,6 +25,22 @@
   paths behind a reverse proxy; direct daemon access retains `/v1/service`.
   Service diagnostics now display the full endpoint URL, including its path.
   ([#63](https://github.com/kcosr/pi-sandbox/pull/63))
+
+### Changed
+
+- Incorporate upstream provider, session and terminal fixes while retaining
+  managed tool boundaries, streaming cache warming by default, and authoritative
+  native credential commands. Support `--agent-dir` for user state and preserve
+  the selected policy and workspace mode in terminal resume commands. Accept
+  Copilot’s new bounded classifier metadata during personal login and token refresh.
+  ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
+- Support stateless MCP servers through the bounded managed connection path;
+  tool requests requiring a resend fail until a fresh authorized invocation.
+  ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
+- Clarify subagent guidance: continue independent work or end the turn while
+  results arrive automatically, without sleeping or repeatedly checking status.
+  Existing `waitForChildren` behavior is unchanged.
+  ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
 
 ## 0.14.0 - 2026-11-25
 

@@ -1,0 +1,3681 @@
+Subject: Managed startup, user input, sessions, tools, skills and UI seams
+
+Base: Pi v1.8.0 (867444aa64f64a5dd69efe74a620530fa5fd37ea)
+Contract: specs/pi-integration.md
+
+diff --git a/packages/coding-agent/src/cli/args.ts b/packages/coding-agent/src/cli/args.ts
+index a06f72fe5c774a9cc14e6031fa1abbf7e52a812c..4651d1ef71380d060696b350c142d220f85c14c2 100644
+--- a/packages/coding-agent/src/cli/args.ts
++++ b/packages/coding-agent/src/cli/args.ts
+@@ -517,7 +517,6 @@ ${chalk.bold("Environment Variables:")}
+   PI_PACKAGE_DIR                   - Override package directory (for Nix/Guix store paths)
+   PI_OFFLINE                       - Disable startup network operations when set to 1/true/yes
+   PI_SELF_UPDATE_COMMAND           - Command pi update runs to update pi itself ({packageName}, {version}, {installSpec})
+-  PI_SHARE_VIEWER_URL              - Base URL for /share command (default: https://pi.dev/session/)
+ 
+ ${chalk.bold("Built-in Tool Names:")}
+   read       - Read file contents
+diff --git a/packages/coding-agent/src/core/agent-session-runtime.ts b/packages/coding-agent/src/core/agent-session-runtime.ts
+index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783a736a574 100644
+--- a/packages/coding-agent/src/core/agent-session-runtime.ts
++++ b/packages/coding-agent/src/core/agent-session-runtime.ts
+@@ -81,6 +81,7 @@ export class AgentSessionRuntime {
+ 	private _modelFallbackMessage?: string;
+ 	/** `type\0message` of every diagnostic takeUnreportedDiagnostics() returned so far. */
+ 	private readonly reportedDiagnosticKeys = new Set<string>();
++	private readonly validateSessionCwd?: (cwd: string) => void;
+ 
+ 	constructor(
+ 		_session: AgentSession,
+@@ -88,12 +89,14 @@ export class AgentSessionRuntime {
+ 		createRuntime: CreateAgentSessionRuntimeFactory,
+ 		_diagnostics: AgentSessionRuntimeDiagnostic[] = [],
+ 		_modelFallbackMessage?: string,
++		validateSessionCwd?: (cwd: string) => void,
+ 	) {
+ 		this._session = _session;
+ 		this._services = _services;
+ 		this.createRuntime = createRuntime;
+ 		this._diagnostics = _diagnostics;
+ 		this._modelFallbackMessage = _modelFallbackMessage;
++		this.validateSessionCwd = validateSessionCwd;
+ 	}
+ 
+ 	get services(): AgentSessionServices {
+@@ -232,6 +235,7 @@ export class AgentSessionRuntime {
+ 			options?.cwdOverride,
+ 		);
+ 		assertSessionCwdExists(sessionManager, this.cwd);
++		this.validateSessionCwd?.(sessionManager.getCwd());
+ 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
+ 		this.apply(
+ 			await this.createRuntime({
+@@ -265,6 +269,7 @@ export class AgentSessionRuntime {
+ 			sessionManager.newSession({ parentSession: options.parentSession });
+ 		}
+ 
++		this.validateSessionCwd?.(sessionManager.getCwd());
+ 		await this.teardownCurrent("new", sessionManager.getSessionFile());
+ 		this.apply(
+ 			await this.createRuntime({
+@@ -319,6 +324,7 @@ export class AgentSessionRuntime {
+ 			if (!targetLeafId) {
+ 				const sessionManager = SessionManager.create(this.cwd, sessionDir);
+ 				sessionManager.newSession({ parentSession: currentSessionFile });
++				this.validateSessionCwd?.(sessionManager.getCwd());
+ 				await this.teardownCurrent("fork", sessionManager.getSessionFile());
+ 				this.apply(
+ 					await this.createRuntime({
+@@ -337,10 +343,12 @@ export class AgentSessionRuntime {
+ 			}
+ 			// Keep the cwd the session runs in; it differs from the header's after "continue in current cwd".
+ 			const sessionManager = SessionManager.open(currentSessionFile, sessionDir, this.cwd);
++			this.validateSessionCwd?.(sessionManager.getCwd());
+ 			const forkedSessionPath = sessionManager.createBranchedSession(targetLeafId);
+ 			if (!forkedSessionPath) {
+ 				throw new Error("Failed to create forked session");
+ 			}
++			this.validateSessionCwd?.(sessionManager.getCwd());
+ 			await this.teardownCurrent("fork", sessionManager.getSessionFile());
+ 			this.apply(
+ 				await this.createRuntime({
+@@ -355,6 +363,7 @@ export class AgentSessionRuntime {
+ 		}
+ 
+ 		const sessionManager = this.session.sessionManager;
++		this.validateSessionCwd?.(sessionManager.getCwd());
+ 		await this.teardownCurrent("fork", sessionManager.getSessionFile());
+ 		if (!targetLeafId) {
+ 			sessionManager.newSession({ parentSession: previousSessionFile });
+@@ -386,6 +395,8 @@ export class AgentSessionRuntime {
+ 			throw new SessionImportFileNotFoundError(resolvedPath);
+ 		}
+ 
++		const sourceSession = SessionManager.open(resolvedPath, undefined, cwdOverride);
++		this.validateSessionCwd?.(sourceSession.getCwd());
+ 		const sessionDir = this.session.sessionManager.getSessionDir();
+ 		if (!existsSync(sessionDir)) {
+ 			mkdirSync(sessionDir, { recursive: true });
+@@ -417,6 +428,7 @@ export class AgentSessionRuntime {
+ 		);
+ 		try {
+ 			assertSessionCwdExists(sessionManager, this.cwd);
++			this.validateSessionCwd?.(sessionManager.getCwd());
+ 		} catch (error) {
+ 			// The import did not happen; drop the copy so a retry with a cwd override or a fork leaves no stray file.
+ 			if (!sourceAlreadyStored) rmSync(destinationPath, { force: true });
+@@ -465,8 +477,11 @@ export async function createAgentSessionRuntime(
+ 		agentDir: string;
+ 		sessionManager: SessionManager;
+ 		sessionStartEvent?: SessionStartEvent;
++		validateSessionCwd?: (cwd: string) => void;
+ 	},
+ ): Promise<AgentSessionRuntime> {
++	options.validateSessionCwd?.(options.cwd);
++	options.validateSessionCwd?.(options.sessionManager.getCwd());
+ 	assertSessionCwdExists(options.sessionManager, options.cwd);
+ 	const result = await createRuntime(options);
+ 	return new AgentSessionRuntime(
+@@ -475,6 +490,7 @@ export async function createAgentSessionRuntime(
+ 		createRuntime,
+ 		result.diagnostics,
+ 		result.modelFallbackMessage,
++		options.validateSessionCwd,
+ 	);
+ }
+ 
+diff --git a/packages/coding-agent/src/core/agent-session-services.ts b/packages/coding-agent/src/core/agent-session-services.ts
+index 49c7e359424ce51e9901cfe827c2b668fc1afec5..2c4fe9adf5622110e07e30c0aa1962d84de11046 100644
+--- a/packages/coding-agent/src/core/agent-session-services.ts
++++ b/packages/coding-agent/src/core/agent-session-services.ts
+@@ -52,6 +52,7 @@ export interface CreateAgentSessionServicesOptions {
+  * have been resolved against those services.
+  */
+ export interface CreateAgentSessionFromServicesOptions {
++	validateSessionCwd?: (cwd: string) => void;
+ 	services: AgentSessionServices;
+ 	sessionManager: SessionManager;
+ 	sessionStartEvent?: SessionStartEvent;
+@@ -61,6 +62,7 @@ export interface CreateAgentSessionFromServicesOptions {
+ 	tools?: string[];
+ 	excludeTools?: CreateAgentSessionOptions["excludeTools"];
+ 	noTools?: CreateAgentSessionOptions["noTools"];
++	includeBuiltinTools?: CreateAgentSessionOptions["includeBuiltinTools"];
+ 	customTools?: ToolDefinition[];
+ }
+ 
+@@ -222,6 +224,7 @@ export async function createAgentSessionFromServices(
+ ): Promise<CreateAgentSessionResult> {
+ 	return createAgentSession({
+ 		cwd: options.services.cwd,
++		validateSessionCwd: options.validateSessionCwd,
+ 		agentDir: options.services.agentDir,
+ 		modelRuntime: options.services.modelRuntime,
+ 		settingsManager: options.services.settingsManager,
+@@ -233,6 +236,7 @@ export async function createAgentSessionFromServices(
+ 		tools: options.tools,
+ 		excludeTools: options.excludeTools,
+ 		noTools: options.noTools,
++		includeBuiltinTools: options.includeBuiltinTools,
+ 		customTools: options.customTools,
+ 		sessionStartEvent: options.sessionStartEvent,
+ 	});
+diff --git a/packages/coding-agent/src/core/agent-session.ts b/packages/coding-agent/src/core/agent-session.ts
+index d4c371c75963a8afe1c3a6dd611bd1143a092ded..7912c7f22da35ddec9b8244cf492df9bdc378e99 100644
+--- a/packages/coding-agent/src/core/agent-session.ts
++++ b/packages/coding-agent/src/core/agent-session.ts
+@@ -264,6 +264,7 @@ function withoutDeletedHeaders(headers: ProviderHeaders | undefined): Record<str
+ }
+ 
+ export interface AgentSessionConfig {
++	validateSessionCwd?: (cwd: string) => void;
+ 	agent: Agent;
+ 	sessionManager: SessionManager;
+ 	settingsManager: SettingsManager;
+@@ -513,6 +514,7 @@ export class AgentSession {
+ 	private _allowlistFiltersMcp = false;
+ 	private _excludedTools?: (name: string) => boolean;
+ 	private _baseToolsOverride?: Record<string, AgentTool>;
++	private readonly validateSessionCwd?: (cwd: string) => void;
+ 	private _sessionStartEvent: SessionStartEvent;
+ 	private _extensionUIContext?: ExtensionUIContext;
+ 	private _extensionMode: ExtensionMode = "print";
+@@ -549,6 +551,7 @@ export class AgentSession {
+ 		this._resourceLoader = config.resourceLoader;
+ 		this._customTools = config.customTools ?? [];
+ 		this._cwd = config.cwd;
++		this.validateSessionCwd = config.validateSessionCwd;
+ 		this._modelRuntime = config.modelRuntime;
+ 		this._cacheWarmer = config.cacheWarmer;
+ 		if (this._cacheWarmer) {
+@@ -3888,6 +3891,8 @@ export class AgentSession {
+ 			throw new Error("Wait for compaction to finish before reloading.");
+ 		}
+ 
++		this.validateSessionCwd?.(this._cwd);
++		this.validateSessionCwd?.(this.sessionManager.getCwd());
+ 		const oldRunner = this._extensionRunner;
+ 		const previousFlagValues = oldRunner.getFlagValues();
+ 		await emitSessionShutdownEvent(oldRunner, { type: "session_shutdown", reason: "reload" });
+diff --git a/packages/coding-agent/src/core/package-manager.ts b/packages/coding-agent/src/core/package-manager.ts
+index 8543d012d7ee99b72dbad0a9d04cede2bdc89d1a..90e24eabdb14c5cf6a06aa4f2ac6f659c71394c1 100644
+--- a/packages/coding-agent/src/core/package-manager.ts
++++ b/packages/coding-agent/src/core/package-manager.ts
+@@ -192,6 +192,8 @@ interface PackageManagerOptions {
+ 	commandOutput?: PackageCommandOutput;
+ 	/** Names of built-in extensions, resolved as `builtin:<name>` extension resources. */
+ 	builtinExtensions?: string[];
++	/** Additional default skill discovery roots; ordinary resources retain precedence. */
++	defaultSkillPaths?: readonly string[];
+ }
+ 
+ type SourceScope = "user" | "project" | "temporary";
+@@ -258,8 +260,11 @@ interface ResourceAccumulator {
+  *   2  user + settings entry (source: "local", scope: "user")
+  *   3  user + auto-discovered (source: "auto", scope: "user")
+  *   4  package resource (origin: "package")
++ *   5  built-in extension (source: "builtin")
++ *   6  embedding default (source: "default", origin: "top-level")
+  */
+ function resourcePrecedenceRank(m: PathMetadata): number {
++	if (m.source === "default" && m.origin === "top-level") return 6;
+ 	// Built-in extensions load after file and package extensions, whichever scope enables them.
+ 	if (m.source === "builtin") return 5;
+ 	if (m.origin === "package") return 4;
+@@ -915,6 +920,7 @@ export class DefaultPackageManager implements PackageManager {
+ 	private agentDir: string;
+ 	private settingsManager: SettingsManager;
+ 	private builtinExtensions: string[];
++	private readonly defaultSkillPaths: readonly string[];
+ 	private globalNpmRoot: string | undefined;
+ 	private globalNpmRootCommandKey: string | undefined;
+ 	private progressCallback: ProgressCallback | undefined;
+@@ -926,6 +932,7 @@ export class DefaultPackageManager implements PackageManager {
+ 		this.settingsManager = options.settingsManager;
+ 		this.builtinExtensions = options.builtinExtensions ?? [];
+ 		this.commandOutput = options.commandOutput ?? "inherit";
++		this.defaultSkillPaths = [...(options.defaultSkillPaths ?? [])];
+ 	}
+ 
+ 	setProgressCallback(callback: ProgressCallback | undefined): void {
+@@ -1070,6 +1077,16 @@ export class DefaultPackageManager implements PackageManager {
+ 		}
+ 
+ 		this.addAutoDiscoveredResources(accumulator, globalSettings, projectSettings, globalBaseDir, projectBaseDir);
++		for (const root of this.defaultSkillPaths) {
++			for (const path of collectAutoSkillEntries(root, "pi")) {
++				this.addResource(
++					accumulator.skills,
++					path,
++					{ source: "default", scope: "user", origin: "top-level", baseDir: root },
++					isEnabledByOverrides(path, globalSettings.skills ?? [], globalBaseDir),
++				);
++			}
++		}
+ 
+ 		// Built-in extensions are enabled unless the user `extensions` setting excludes them, for example
+ 		// with `-builtin:mcp`. A matching `+`, `-`, or `!` entry in the project setting overrides that.
+diff --git a/packages/coding-agent/src/core/resource-loader.ts b/packages/coding-agent/src/core/resource-loader.ts
+index 632ceeee11404b66c4b276ffefeac6de8b889daf..bb835561de33a8e7fe97a2948fb7cbff14d53a32 100644
+--- a/packages/coding-agent/src/core/resource-loader.ts
++++ b/packages/coding-agent/src/core/resource-loader.ts
+@@ -314,6 +314,8 @@ export interface DefaultResourceLoaderOptions {
+ 	onPackageProgress?: ProgressCallback;
+ 	additionalExtensionPaths?: string[];
+ 	additionalSkillPaths?: string[];
++	/** Default discovery roots, subject to user skill filters and noSkills. */
++	defaultSkillPaths?: readonly string[];
+ 	additionalPromptTemplatePaths?: string[];
+ 	additionalThemePaths?: string[];
+ 	extensionFactories?: InlineExtension[];
+@@ -420,6 +422,7 @@ export class DefaultResourceLoader implements ResourceLoader {
+ 			settingsManager: this.settingsManager,
+ 			builtinExtensions: [...this.builtinExtensions.keys()],
+ 			commandOutput: options.packageCommandOutput,
++			defaultSkillPaths: options.defaultSkillPaths,
+ 		});
+ 		this.packageManager.setProgressCallback(options.onPackageProgress);
+ 		this.additionalExtensionPaths = options.additionalExtensionPaths ?? [];
+@@ -595,7 +598,15 @@ export class DefaultResourceLoader implements ResourceLoader {
+ 		const enabledPrompts = getEnabledPaths(resolvedPaths.prompts);
+ 		const enabledThemes = getEnabledPaths(resolvedPaths.themes);
+ 
+-		const enabledSkills = enabledSkillResources.map((resource) => this.mapSkillPath(resource, metadataByPath));
++		const enabledSkills: string[] = [];
++		const defaultSkills: string[] = [];
++		for (const resource of enabledSkillResources) {
++			const paths =
++				resource.metadata.source === "default" && resource.metadata.origin === "top-level"
++					? defaultSkills
++					: enabledSkills;
++			paths.push(this.mapSkillPath(resource, metadataByPath));
++		}
+ 
+ 		// Add CLI paths metadata
+ 		for (const r of cliExtensionPaths.extensions) {
+@@ -638,7 +649,10 @@ export class DefaultResourceLoader implements ResourceLoader {
+ 
+ 		const skillPaths = this.noSkills
+ 			? this.mergePaths(cliEnabledSkills, this.additionalSkillPaths)
+-			: this.mergePaths([...cliEnabledSkills, ...enabledSkills], this.additionalSkillPaths);
++			: this.mergePaths(
++					this.mergePaths([...cliEnabledSkills, ...enabledSkills], this.additionalSkillPaths),
++					defaultSkills,
++				);
+ 
+ 		this.lastSkillPaths = skillPaths;
+ 		this.updateSkillsFromPaths(skillPaths, metadataByPath);
+diff --git a/packages/coding-agent/src/core/sdk.ts b/packages/coding-agent/src/core/sdk.ts
+index bd5779f93634bcc84bcc98f3711077370094bb78..1adcf38be36cc562cd5912161d42455b84c6afe6 100644
+--- a/packages/coding-agent/src/core/sdk.ts
++++ b/packages/coding-agent/src/core/sdk.ts
+@@ -48,6 +48,8 @@ setDefaultStreamFn(streamSimple);
+ export interface CreateAgentSessionOptions {
+ 	/** Working directory for project-local discovery. Default: process.cwd() */
+ 	cwd?: string;
++	/** Workspace admission check, also applied before reload. */
++	validateSessionCwd?: (cwd: string) => void;
+ 	/** Global config directory. Default: ~/.pi/agent */
+ 	agentDir?: string;
+ 
+@@ -69,6 +71,8 @@ export interface CreateAgentSessionOptions {
+ 	 *   but keep extension/custom tools enabled
+ 	 */
+ 	noTools?: "all" | "builtin";
++	/** Register stock tool definitions. False leaves only extension/custom tools. Defaults to true. */
++	includeBuiltinTools?: boolean;
+ 	/**
+ 	 * Optional allowlist of tool names or patterns, where `*` matches any characters.
+ 	 *
+@@ -190,6 +194,8 @@ function getDefaultAgentDir(): string {
+  */
+ export async function createAgentSession(options: CreateAgentSessionOptions = {}): Promise<CreateAgentSessionResult> {
+ 	const cwd = resolvePath(options.cwd ?? options.sessionManager?.getCwd() ?? process.cwd());
++	options.validateSessionCwd?.(cwd);
++	if (options.sessionManager) options.validateSessionCwd?.(options.sessionManager.getCwd());
+ 	const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
+ 	let resourceLoader = options.resourceLoader;
+ 
+@@ -457,9 +463,11 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
+ 		sessionManager,
+ 		settingsManager,
+ 		cwd,
++		validateSessionCwd: options.validateSessionCwd,
+ 		scopedModels: options.scopedModels,
+ 		resourceLoader,
+ 		customTools: options.customTools,
++		baseToolsOverride: options.includeBuiltinTools === false ? {} : undefined,
+ 		modelRuntime,
+ 		cacheWarmer,
+ 		initialActiveToolNames,
+diff --git a/packages/coding-agent/src/core/settings-manager.ts b/packages/coding-agent/src/core/settings-manager.ts
+index 2505bb03279894f6eeaa2f977a84ee9f67b5d785..97c2c4bf5f96e90a1306e7e08446c5dcf381326b 100644
+--- a/packages/coding-agent/src/core/settings-manager.ts
++++ b/packages/coding-agent/src/core/settings-manager.ts
+@@ -954,10 +954,17 @@ export class SettingsManager {
+ 		this.save();
+ 	}
+ 
++	private cacheWarmingDefault: CacheWarmingMode = SETTINGS_DEFAULTS.cacheWarming;
++
++	/** Embedding default only; explicit global settings still win and no setting is persisted. */
++	setCacheWarmingDefault(mode: CacheWarmingMode): void {
++		this.cacheWarmingDefault = mode;
++	}
++
+ 	/** Read from global settings only because warming costs money. */
+ 	getCacheWarmingMode(): CacheWarmingMode {
+ 		const mode = this.globalSettings.cacheWarming;
+-		return mode !== undefined && CACHE_WARMING_MODES.includes(mode) ? mode : SETTINGS_DEFAULTS.cacheWarming;
++		return mode !== undefined && CACHE_WARMING_MODES.includes(mode) ? mode : this.cacheWarmingDefault;
+ 	}
+ 
+ 	setCacheWarmingMode(mode: CacheWarmingMode): void {
+diff --git a/packages/coding-agent/src/core/slash-commands.ts b/packages/coding-agent/src/core/slash-commands.ts
+index 97b2caa6f5c5109118b3cb58f19c580fb3c895a4..348588734150ac350e031983c8116720a19f1892 100644
+--- a/packages/coding-agent/src/core/slash-commands.ts
++++ b/packages/coding-agent/src/core/slash-commands.ts
+@@ -24,7 +24,6 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = [
+ 	{ name: "scoped-models", description: "Enable/disable models for Ctrl+P cycling" },
+ 	{ name: "export", description: "Export session (HTML default, or specify path: .html/.jsonl)" },
+ 	{ name: "import", description: "Import a JSONL session, preserving its ID and working directory" },
+-	{ name: "share", description: "Share session via a Radius artifact or a GitHub gist" },
+ 	{ name: "bug", description: "Report a bug to the Pi developers", argumentHint: "<description>" },
+ 	{ name: "copy", description: "Copy last agent message to clipboard" },
+ 	{ name: "name", description: "Set session display name" },
+diff --git a/packages/coding-agent/src/index.ts b/packages/coding-agent/src/index.ts
+index 935e593adef7cdc3d8c28e76b372a592924ae84e..54184cce45c0db34fee04aaf2af1bfd99901b646 100644
+--- a/packages/coding-agent/src/index.ts
++++ b/packages/coding-agent/src/index.ts
+@@ -23,7 +23,7 @@ export {
+ 	parseSkillBlock,
+ 	type SessionStats,
+ } from "./core/agent-session.ts";
+-export { readStoredCredential } from "./core/auth-storage.ts";
++export { type AuthStorageBackend, FileAuthStorageBackend, readStoredCredential } from "./core/auth-storage.ts";
+ export type { CacheWarmingDecision, CacheWarmingStatus } from "./core/cache-warmer.ts";
+ // Compaction
+ export {
+@@ -239,6 +239,8 @@ export {
+ 	type CredentialSynchronizationOperation,
+ 	ModelRuntime,
+ 	type ModelRuntimeAuthOverrides,
++	type ModelRuntimeAuthPolicy,
++	type ModelRuntimeFactory,
+ } from "./core/model-runtime.ts";
+ export type {
+ 	PackageInstallFailure,
+diff --git a/packages/coding-agent/src/main.ts b/packages/coding-agent/src/main.ts
+index dbd72f52bf1341e02da397a12a9948f28f211cb0..6235fef8256220d352d7a950d65fbd46d2ae1cc4 100644
+--- a/packages/coding-agent/src/main.ts
++++ b/packages/coding-agent/src/main.ts
+@@ -11,12 +11,7 @@ import { setCapabilityOverrides, takeProgramResumeToken } from "@earendil-works/
+ import chalk from "chalk";
+ import { applyAgentDirArg } from "./cli/agent-dir-arg.ts";
+ import { type Args, type Mode, normalizeSessionName, parseArgs, printHelp } from "./cli/args.ts";
+-import {
+-	type AuthCheckResult,
+-	checkProviderAuth,
+-	createAuthCheckModelRuntime,
+-	getProviderCredential,
+-} from "./cli/auth-check.ts";
++import { type AuthCheckResult, checkProviderAuth, getProviderCredential } from "./cli/auth-check.ts";
+ import {
+ 	type AuthCommand,
+ 	AuthCommandError,
+@@ -45,12 +40,11 @@ import {
+ 	createAgentSessionServices,
+ } from "./core/agent-session-services.ts";
+ import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
+-import { AuthStorage, ReadOnlyAuthStorage } from "./core/auth-storage.ts";
+ import { exportFromFile } from "./core/export-html/index.ts";
+-import type { InlineExtension } from "./core/extensions/types.ts";
++import type { ExtensionCommandContext, InlineExtension } from "./core/extensions/types.ts";
+ import { applyHttpProxySettings, configureHttpDispatcher } from "./core/http-dispatcher.ts";
+ import { resolveCliModel, resolveModelScopeWithDiagnostics, type ScopedModel } from "./core/model-resolver.ts";
+-import { ModelRuntime } from "./core/model-runtime.ts";
++import { ModelRuntime, type ModelRuntimeFactory } from "./core/model-runtime.ts";
+ import { restoreStdout, takeOverStdout } from "./core/output-guard.ts";
+ import type { ProgressEvent } from "./core/package-manager.ts";
+ import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
+@@ -128,13 +122,17 @@ function isPlainRuntimeMetadataCommand(parsed: Args): boolean {
+ 	return !parsed.print && parsed.mode === undefined && (parsed.help === true || parsed.listModels !== undefined);
+ }
+ 
+-async function runAuthLoginCommand(args: string[]): Promise<number> {
++async function runAuthLoginCommand(
++	args: string[],
++	createModelRuntime: ModelRuntimeFactory,
++	allowMcpConfiguration: boolean | undefined,
++): Promise<number> {
+ 	const cwd = process.cwd();
+ 	const agentDir = getAgentDir();
+ 	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+ 	applyHttpProxySettings(settingsManager.getGlobalSettings().httpProxy);
+ 	configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs());
+-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });
++	const modelRuntime = await createModelRuntime({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });
+ 
+ 	const controller = new AbortController();
+ 	const interrupt = () => controller.abort();
+@@ -146,35 +144,52 @@ async function runAuthLoginCommand(args: string[]): Promise<number> {
+ 			agentDir,
+ 			cwd,
+ 			getDeviceId: () => settingsManager.getOrCreateDeviceId(),
++			configureMcp: allowMcpConfiguration,
+ 			signal: controller.signal,
+ 		});
+ 	} finally {
+ 		process.off("SIGINT", interrupt);
++		await modelRuntime.settleCredentialWrites();
+ 	}
+ }
+ 
+-async function runAuthLogoutCommand(args: string[]): Promise<number> {
++async function runAuthLogoutCommand(args: string[], createModelRuntime: ModelRuntimeFactory): Promise<number> {
+ 	const signal = AbortSignal.timeout(15_000);
+-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal });
+-	return runAuthLogout(args, {
+-		modelRuntime,
+-		terminal: { write: (line) => console.log(line), error: (line) => console.error(line) },
+-		signal,
+-	});
++	const modelRuntime = await createModelRuntime({ allowModelNetwork: false, signal });
++	try {
++		return await runAuthLogout(args, {
++			modelRuntime,
++			terminal: { write: (line) => console.log(line), error: (line) => console.error(line) },
++			signal,
++		});
++	} finally {
++		await modelRuntime.settleCredentialWrites();
++	}
+ }
+ 
+-async function runAuthCommand(args: string[]): Promise<boolean> {
++async function runAuthCommand(
++	args: string[],
++	createModelRuntime: ModelRuntimeFactory = ModelRuntime.create,
++	allowMcpConfiguration?: boolean,
++): Promise<boolean> {
+ 	if (isAuthCommandHelp(args)) {
+ 		printAuthCommandHelp();
+ 		return true;
+ 	}
+ 	if (args[0] === "auth" && args[1] === "login") {
+ 		// main() already applied --offline.
+-		process.exitCode = await runAuthLoginCommand(args.slice(2).filter((arg) => arg !== "--offline"));
++		process.exitCode = await runAuthLoginCommand(
++			args.slice(2).filter((arg) => arg !== "--offline"),
++			createModelRuntime,
++			allowMcpConfiguration,
++		);
+ 		return true;
+ 	}
+ 	if (args[0] === "auth" && args[1] === "logout") {
+-		process.exitCode = await runAuthLogoutCommand(args.slice(2).filter((arg) => arg !== "--offline"));
++		process.exitCode = await runAuthLogoutCommand(
++			args.slice(2).filter((arg) => arg !== "--offline"),
++			createModelRuntime,
++		);
+ 		return true;
+ 	}
+ 
+@@ -197,13 +212,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+ 		process.exitCode = 1;
+ 		return true;
+ 	}
++	let modelRuntime: ModelRuntime | undefined;
+ 	try {
+ 		if (parsed.diagnostics.length > 0) {
+ 			throw new AuthCommandError(parsed.diagnostics.map((diagnostic) => diagnostic.message).join("\n"));
+ 		}
+ 		if (command.kind !== "check") {
+ 			const signal = AbortSignal.timeout(15_000);
+-			const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal });
++			modelRuntime = await createModelRuntime({ allowModelNetwork: false, signal });
+ 			const credential = await resolveCredentialForPrint(
+ 				parsed,
+ 				modelRuntime,
+@@ -219,11 +235,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+ 		let result: AuthCheckResult;
+ 		let credential: string | undefined;
+ 		try {
+-			const credentials = command.noRefresh ? new ReadOnlyAuthStorage() : AuthStorage.create();
+-			const modelRuntime = await createAuthCheckModelRuntime(credentials);
++			modelRuntime = await createModelRuntime({
++				readOnlyCredentials: command.noRefresh,
++				allowModelNetwork: false,
++				refreshOnCreate: false,
++			});
+ 			result = await checkProviderAuth(parsed, modelRuntime, { refresh: !command.noRefresh });
+ 			if (command.credentials && result.status === "ready") {
+-				credential = await getProviderCredential(result.provider, modelRuntime, credentials, {
++				credential = await getProviderCredential(result.provider, modelRuntime, {
+ 					refresh: !command.noRefresh,
+ 				});
+ 				if (!credential) {
+@@ -246,6 +265,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+ 		const message = error instanceof AuthCommandError ? error.message : "Failed to resolve credential";
+ 		console.error(chalk.red(`Error: ${message}`));
+ 		process.exitCode = command.kind === "check" ? 2 : 1;
++	} finally {
++		await modelRuntime?.settleCredentialWrites();
+ 	}
+ 	return true;
+ }
+@@ -600,19 +621,53 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
+ }
+ 
+ export interface MainOptions {
++	/** Parse --agent-dir and update the environment. False preserves embedding-prepared arguments. Defaults to true. */
++	parseAgentDir?: boolean;
++	/** Embedding default; never overrides an explicit global cache-warming preference. */
++	defaultCacheWarmingMode?: "off" | "streaming" | "idle";
++	/** Executable and leading arguments for copyable and terminal resume commands. */
++	resumeCommandPrefix?: readonly string[];
++	/** Map native resource flags to the embedding application resume arguments. */
++	mapResumeFlags?: (flags: readonly string[]) => readonly string[];
++	/** Application checkpoint before external model-message admission. */
++	beforeExternalMessage?: () => Promise<void>;
++	/** Return false to cancel ordinary interactive quit while the TUI remains available. */
++	beforeInteractiveQuit?: (context: ExtensionCommandContext, signal: AbortSignal) => Promise<boolean>;
++	/** Application identity shown by --version and the TUI; internal Pi version stays unchanged. */
++	displayVersion?: string;
+ 	extensionFactories?: InlineExtension[];
++	/** Default skill discovery roots, filtered by user settings and disabled by --no-skills. */
++	defaultSkillPaths?: readonly string[];
++	/** Register stock tool definitions. False leaves only extension/custom tools. Defaults to true. */
++	includeBuiltinTools?: boolean;
++	createModelRuntime?: ModelRuntimeFactory;
++	/** Allow native auth login to create an MCP connection. Defaults to true. */
++	allowAuthMcpConfiguration?: boolean;
++	/** Reject a target workspace before reading its settings or resources. */
++	validateSessionCwd?: (cwd: string) => void;
++	/** Complete trusted initialization after CLI errors and before starting any interface. */
++	beforeInterface?: () => Promise<void>;
++	/** Complete startup maintenance before reading input or starting the selected interface. */
++	beforeRun?: (context: {
++		mode: AppMode;
++		sessionManager: SessionManager;
++		sessionDir: string | undefined;
++	}) => Promise<void>;
+ }
+ 
+ export async function main(cliArgs: string[], options?: MainOptions) {
+ 	resetTimings();
+ 	// First, before anything reads the agent dir, and before subcommands are recognized so the flag works with them.
+ 	// Modules have already loaded at this point: a value they cached from getAgentDir() at load ignores the flag.
+-	const agentDirArg = applyAgentDirArg(cliArgs);
+-	if (agentDirArg.kind === "error") {
+-		console.error(chalk.red(`Error: ${agentDirArg.message}`));
+-		process.exit(1);
++	let args = cliArgs;
++	if (options?.parseAgentDir !== false) {
++		const agentDirArg = applyAgentDirArg(cliArgs);
++		if (agentDirArg.kind === "error") {
++			console.error(chalk.red(`Error: ${agentDirArg.message}`));
++			process.exit(1);
++		}
++		args = agentDirArg.args;
+ 	}
+-	const args = agentDirArg.args;
+ 	// Taken in every mode, before anything starts a child process: pi reports its own resume command, and
+ 	// shells, editors and extension processes it starts must not replace it or register commands that later
+ 	// run with the user's rights (OSC 7577).
+@@ -626,7 +681,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 		process.env.PI_SKIP_VERSION_CHECK = "1";
+ 	}
+ 
+-	if (await runAuthCommand(args)) {
++	if (await runAuthCommand(args, options?.createModelRuntime, options?.allowAuthMcpConfiguration)) {
+ 		return;
+ 	}
+ 
+@@ -688,7 +743,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 	time("parseArgs");
+ 
+ 	if (parsed.version) {
+-		console.log(VERSION);
++		console.log(options?.displayVersion ?? VERSION);
+ 		process.exit(0);
+ 	}
+ 
+@@ -749,6 +804,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 		(envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
+ 		startupSettingsManager.getSessionDir();
+ 	let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
++	options?.validateSessionCwd?.(sessionManager.getCwd());
+ 	const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
+ 	if (missingSessionCwdIssue) {
+ 		if (appMode === "interactive") {
+@@ -814,6 +870,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 		sessionStartEvent,
+ 		projectTrustContext,
+ 	}) => {
++		options?.validateSessionCwd?.(cwd);
++		options?.validateSessionCwd?.(sessionManager.getCwd());
+ 		const isInitialRuntime = sessionStartEvent === undefined;
+ 		const projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[] = [];
+ 		const cachedProjectTrust = projectTrustByCwd.get(cwd);
+@@ -824,10 +882,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 			? false
+ 			: (cachedProjectTrust ?? parsed.projectTrustOverride ?? trustStore.get(cwd) ?? !hasTrustRequiringResources);
+ 		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
++		if (options?.defaultCacheWarmingMode !== undefined)
++			runtimeSettingsManager.setCacheWarmingDefault(options.defaultCacheWarmingMode);
++		const managedModelRuntime = options?.createModelRuntime
++			? await options.createModelRuntime({
++					signal: AbortSignal.timeout(15_000),
++				})
++			: undefined;
+ 		const services = await createAgentSessionServices({
+ 			cwd,
+ 			agentDir,
+ 			settingsManager: runtimeSettingsManager,
++			modelRuntime: managedModelRuntime,
+ 			modelRuntimeSignal: AbortSignal.timeout(15_000),
+ 			extensionFlagValues: parsed.unknownFlags,
+ 			resourceLoaderReloadOptions: shouldResolveProjectTrust
+@@ -859,6 +925,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 				onPackageProgress,
+ 				additionalExtensionPaths: resolvedExtensionPaths,
+ 				additionalSkillPaths: resolvedSkillPaths,
++				defaultSkillPaths: options?.defaultSkillPaths,
+ 				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
+ 				additionalThemePaths: resolvedThemePaths,
+ 				noExtensions: parsed.noExtensions,
+@@ -931,7 +998,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 			tools: sessionOptions.tools,
+ 			excludeTools: sessionOptions.excludeTools,
+ 			noTools: sessionOptions.noTools,
++			includeBuiltinTools: options?.includeBuiltinTools,
+ 			customTools: sessionOptions.customTools,
++			validateSessionCwd: options?.validateSessionCwd,
+ 		});
+ 		const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
+ 		if (created.session.model && cliThinkingOverride) {
+@@ -952,6 +1021,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 	};
+ 	time("createRuntime");
+ 	const runtime = await createAgentSessionRuntime(createRuntime, {
++		validateSessionCwd: options?.validateSessionCwd,
+ 		cwd: sessionManager.getCwd(),
+ 		agentDir,
+ 		sessionManager,
+@@ -986,6 +1056,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 		process.exit(0);
+ 	}
+ 
++	await options?.beforeRun?.({
++		mode: appMode,
++		sessionManager,
++		sessionDir: sessionDir ? resolvePath(sessionDir, cwd) : undefined,
++	});
++
+ 	// Read piped stdin content (if any) - skip for RPC mode which uses stdin for JSON-RPC
+ 	let stdinContent: string | undefined;
+ 	if (appMode !== "rpc") {
+@@ -1029,6 +1105,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 		process.exit(1);
+ 	}
+ 
++	await options?.beforeInterface?.();
++
+ 	// RPC refreshes catalogs here in the background; interactive mode starts its refresh after TUI initialization.
+ 	if (!offlineMode && appMode === "rpc") {
+ 		const controller = new AbortController();
+@@ -1041,10 +1119,13 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 
+ 	if (appMode === "rpc") {
+ 		printTimings();
+-		await runRpcMode(runtime);
++		await runRpcMode(runtime, { beforeExternalMessage: options?.beforeExternalMessage });
+ 	} else if (appMode === "interactive") {
+ 		announcePackageInstalls = false;
+ 		const interactiveMode = new InteractiveMode(runtime, {
++			beforeInteractiveQuit: options?.beforeInteractiveQuit,
++			beforeExternalMessage: options?.beforeExternalMessage,
++			displayVersion: options?.displayVersion,
+ 			migratedProviders,
+ 			startupDiagnostics,
+ 			// A fallback to another model is already in startupDiagnostics.
+@@ -1057,7 +1138,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 			tuiMode: parsed.tuiMode,
+ 			initialThemeSetting: parsed.useTheme,
+ 			programResumeToken,
+-			programResumeFlags: parsed.resumeFlags,
++			programResumeFlags: [...(options?.mapResumeFlags?.(parsed.resumeFlags) ?? parsed.resumeFlags)],
++			resumeCommandPrefix: options?.resumeCommandPrefix,
+ 		});
+ 		if (startupBenchmark) {
+ 			await interactiveMode.init();
+@@ -1084,6 +1166,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 		printTimings();
+ 		const exitCode = await runPrintMode(runtime, {
+ 			mode: toPrintOutputMode(appMode),
++			beforeExternalMessage: options?.beforeExternalMessage,
+ 			messages: parsed.messages,
+ 			initialMessage,
+ 			initialImages,
+diff --git a/packages/coding-agent/src/modes/external-input.ts b/packages/coding-agent/src/modes/external-input.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6f71facbb111da1cec86d886dabf86147048863
+--- /dev/null
++++ b/packages/coding-agent/src/modes/external-input.ts
+@@ -0,0 +1,16 @@
++import type { AgentSession } from "../core/agent-session.ts";
++
++/** Native command lookup shared by external adapters; never called by queue drains. */
++export function isRegisteredCommand(session: AgentSession, text: string): boolean {
++	if (!text.startsWith("/")) return false;
++	const space = text.indexOf(" ");
++	return !!session.extensionRunner.getCommand(space === -1 ? text.slice(1) : text.slice(1, space));
++}
++
++export async function beforeExternalInput(
++	session: AgentSession,
++	text: string,
++	checkpoint: (() => Promise<void>) | undefined,
++): Promise<void> {
++	if (checkpoint && !isRegisteredCommand(session, text)) await checkpoint();
++}
+diff --git a/packages/coding-agent/src/modes/interactive/components/footer.ts b/packages/coding-agent/src/modes/interactive/components/footer.ts
+index 8bb7b353e5b152ea375e3a4ef8ac0891a1a4f3a7..839ccb52b5110289ea9e928a0cfb762e9d7057c9 100644
+--- a/packages/coding-agent/src/modes/interactive/components/footer.ts
++++ b/packages/coding-agent/src/modes/interactive/components/footer.ts
+@@ -280,20 +280,26 @@ export class FooterComponent implements Component {
+ 		// that end with a reset, which would clear an outer dim wrapper. So we dim the parts
+ 		// before and after the colored section independently.
+ 		const dimStatsLeft = theme.fg("dim", statsLeft);
+-		const remainder = statsLine.slice(statsLeft.length); // padding + rightSide
+-		const dimRemainder = theme.fg("dim", remainder);
++
++		// Use only spare padding for statuses; never displace native stats or model information.
++		const statusLine = Array.from(this.footerData.getExtensionStatuses().entries())
++			.sort(([a], [b]) => a.localeCompare(b))
++			.map(([, text]) => sanitizeStatusText(text))
++			.join(" ");
++		const statusWidth = visibleWidth(statusLine);
++		const inlineStatus = statusWidth > 0 && totalNeeded + minPadding + statusWidth <= width;
++		const statusPrefix = inlineStatus
++			? " ".repeat(minPadding) + statusLine + (statusLine.includes("\u001b") ? "\u001b[0m" : "")
++			: "";
++		const remainder = statsLine.slice(statsLeft.length); // ASCII padding + rightSide
++		// Reset open status styles, then paint native model information independently.
++		const dimRemainder = theme.fg("dim", inlineStatus ? remainder.slice(minPadding + statusWidth) : remainder);
+ 
+ 		const pwdLine = truncateToWidth(theme.fg("dim", pwd), width, theme.fg("dim", "..."));
+-		const lines = [pwdLine, dimStatsLeft + dimRemainder];
+-
+-		// Add extension statuses on a single line, sorted by key alphabetically
+-		const extensionStatuses = this.footerData.getExtensionStatuses();
+-		if (extensionStatuses.size > 0) {
+-			const sortedStatuses = Array.from(extensionStatuses.entries())
+-				.sort(([a], [b]) => a.localeCompare(b))
+-				.map(([, text]) => sanitizeStatusText(text));
+-			const statusLine = sortedStatuses.join(" ");
+-			// Truncate to terminal width with dim ellipsis for consistency with footer style
++		const lines = [pwdLine, dimStatsLeft + statusPrefix + dimRemainder];
++
++		if (statusWidth > 0 && !inlineStatus) {
++			// Narrow terminals retain the dedicated status row and native footer layout.
+ 			lines.push(truncateToWidth(statusLine, width, theme.fg("dim", "...")));
+ 		}
+ 
+diff --git a/packages/coding-agent/src/modes/interactive/components/settings-selector.ts b/packages/coding-agent/src/modes/interactive/components/settings-selector.ts
+index c40cbeb3f94e9e6ebba80f39a31b71f4f66db7af..942a7d3b45baa50222ea6c4eb5b342e7e68c10ae 100644
+--- a/packages/coding-agent/src/modes/interactive/components/settings-selector.ts
++++ b/packages/coding-agent/src/modes/interactive/components/settings-selector.ts
+@@ -22,7 +22,6 @@ import {
+ 	type MermaidRenderingMode,
+ 	type NoticeSettings,
+ 	type QuietStartup,
+-	type SessionShareDestination,
+ 	type TuiMode,
+ 	type WarningSettings,
+ } from "../../../core/settings-manager.ts";
+@@ -72,7 +71,6 @@ export interface SettingsConfig {
+ 	steeringMode: "all" | "one-at-a-time";
+ 	followUpMode: "all" | "one-at-a-time";
+ 	transport: Transport;
+-	sessionShareDestination: SessionShareDestination;
+ 	httpIdleTimeoutMs: number;
+ 	cacheWarmingMode: CacheWarmingMode;
+ 	thinkingLevel: ThinkingLevel;
+@@ -113,7 +111,6 @@ export interface SettingsCallbacks {
+ 	onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
+ 	onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
+ 	onTransportChange: (transport: Transport) => void;
+-	onSessionShareDestinationChange: (destination: SessionShareDestination) => void;
+ 	onHttpIdleTimeoutMsChange: (timeoutMs: number) => void;
+ 	onCacheWarmingModeChange: (mode: CacheWarmingMode) => void;
+ 	onModelThinkingLevelChange: (provider: string, modelId: string, level: ThinkingLevel) => void;
+@@ -543,14 +540,6 @@ export class SettingsSelectorComponent extends Container {
+ 				currentValue: config.transport,
+ 				values: ["sse", "websocket", "websocket-cached", "auto"],
+ 			},
+-			{
+-				id: "share-destination",
+-				label: "Session share destination",
+-				description:
+-					"Where to upload sessions with /share (auto prefers Radius when authenticated, otherwise GitHub Gist)",
+-				currentValue: config.sessionShareDestination,
+-				values: ["auto", "gist", "radius"],
+-			},
+ 			{
+ 				id: "http-idle-timeout",
+ 				label: "HTTP idle timeout",
+@@ -947,9 +936,6 @@ export class SettingsSelectorComponent extends Container {
+ 					case "transport":
+ 						callbacks.onTransportChange(newValue as Transport);
+ 						break;
+-					case "share-destination":
+-						callbacks.onSessionShareDestinationChange(newValue as SessionShareDestination);
+-						break;
+ 					case "http-idle-timeout": {
+ 						const choice = HTTP_IDLE_TIMEOUT_CHOICES.find((item) => item.label === newValue);
+ 						if (choice) {
+diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8e24ba4db 100644
+--- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
+@@ -203,7 +203,6 @@ import { refreshModelCatalogs } from "./model-catalog-refresh.ts";
+ import { getModelSearchText } from "./model-search.ts";
+ import { ProgramResumeReporter } from "./program-resume-reporter.ts";
+ import { type BlockedStatus, dialogBlockedStatus, ProgramStatusReporter } from "./program-status-reporter.ts";
+-import { shareSession } from "./session-share.ts";
+ import {
+ 	getAvailableThemes,
+ 	getAvailableThemesWithPaths,
+@@ -364,13 +363,13 @@ function quoteIfNeeded(value: string): string {
+ }
+ 
+ /** Arguments that open the session in a new process, or undefined while the session has no file to open. */
+-function getResumeArgs(sessionManager: SessionManager): string[] | undefined {
++function getResumeArgs(sessionManager: SessionManager, prefix: readonly string[] = [APP_NAME]): string[] | undefined {
+ 	if (!sessionManager.isPersisted()) return undefined;
+ 
+ 	const sessionFile = sessionManager.getSessionFile();
+ 	if (!sessionFile || !fs.existsSync(sessionFile)) return undefined;
+ 
+-	const args = [APP_NAME];
++	const args = [...prefix];
+ 	if (!usesDefaultAgentDir()) {
+ 		args.push("--agent-dir", resolvePath(getAgentDir()));
+ 	}
+@@ -385,9 +384,9 @@ function getResumeArgs(sessionManager: SessionManager): string[] | undefined {
+ }
+ 
+ /** The resume command as shell text for the user to copy. */
+-export function formatResumeCommand(sessionManager: SessionManager): string | undefined {
++export function formatResumeCommand(sessionManager: SessionManager, prefix?: readonly string[]): string | undefined {
+ 	if (!process.stdout.isTTY) return undefined;
+-	return getResumeArgs(sessionManager)?.map(quoteIfNeeded).join(" ");
++	return getResumeArgs(sessionManager, prefix)?.map(quoteIfNeeded).join(" ");
+ }
+ 
+ /**
+@@ -399,8 +398,9 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
+ export function getProgramResumeCommand(
+ 	sessionManager: SessionManager,
+ 	resumeFlags: readonly string[],
++	prefix?: readonly string[],
+ ): ProgramResumeCommand | undefined {
+-	const argv = getResumeArgs(sessionManager);
++	const argv = getResumeArgs(sessionManager, prefix);
+ 	if (!argv) return undefined;
+ 	const cwd = sessionManager.getCwd();
+ 	// pi never changes its working directory, so it is still the one the flags were typed in.
+@@ -488,6 +488,11 @@ function formatLoginProviderCompletionDescription(provider: LoginProviderComplet
+  * Options for InteractiveMode initialization.
+  */
+ export interface InteractiveModeOptions {
++	beforeExternalMessage?: () => Promise<void>;
++	/** Return false to cancel ordinary quit. Signals abort this hook and continue shutdown. */
++	beforeInteractiveQuit?: (context: ExtensionCommandContext, signal: AbortSignal) => Promise<boolean>;
++	/** Application identity for the header only; does not affect update or changelog comparisons. */
++	displayVersion?: string;
+ 	/** Providers that were migrated to auth.json (shows warning) */
+ 	migratedProviders?: string[];
+ 	/** Diagnostics collected before the interactive TUI was initialized. */
+@@ -517,6 +522,8 @@ export interface InteractiveModeOptions {
+ 	programResumeToken?: string;
+ 	/** Restriction and resource flags as typed (`Args.resumeFlags`), repeated in the OSC 7577 resume command. */
+ 	programResumeFlags?: readonly string[];
++	/** Embedding application executable and required leading arguments. */
++	resumeCommandPrefix?: readonly string[];
+ }
+ 
+ interface ExtensionChangelogUpdate {
+@@ -755,7 +762,12 @@ export class InteractiveMode {
+ 			this.programResume = new ProgramResumeReporter(
+ 				options.programResumeToken,
+ 				() => this.ui.terminal,
+-				() => getProgramResumeCommand(this.sessionManager, options.programResumeFlags ?? []),
++				() =>
++					getProgramResumeCommand(
++						this.sessionManager,
++						options.programResumeFlags ?? [],
++						options.resumeCommandPrefix,
++					),
+ 			);
+ 		}
+ 		this.runtimeHost.setBeforeSessionInvalidate(() => {
+@@ -1177,9 +1189,10 @@ export class InteractiveMode {
+ 			// "Pi vX" line instead, with the key hints below it.
+ 			const showLogo = supportsPiLogo();
+ 			const withLogo = (hints: string) => {
+-				if (!showLogo) return `${piWordmark()} ${theme.fg("dim", `v${this.version}`)}\n${hints}`;
++				const version = this.options.displayVersion ?? this.version;
++				if (!showLogo) return `${piWordmark()} ${theme.fg("dim", `v${version}`)}\n${hints}`;
+ 				const [top, bottom] = piLogoLines();
+-				return `${top} ${theme.fg("dim", `v${this.version}`)}\n${bottom} ${hints}`;
++				return `${top} ${theme.fg("dim", `v${version}`)}\n${bottom} ${hints}`;
+ 			};
+ 
+ 			// Build startup instructions using keybinding hint helpers
+@@ -1258,11 +1271,11 @@ export class InteractiveMode {
+ 
+ 		// Enable the remaining input handlers only after managed-tool setup completes.
+ 		this.setupKeyHandlers();
+-		this.setupEditorSubmitHandler();
+ 		this.ui.requestRender();
+ 
+-		// Initialize extensions first so resources are shown before messages
++		// Keep startup submission guarded until session_start establishes application state.
+ 		await this.rebindCurrentSession();
++		this.setupEditorSubmitHandler();
+ 
+ 		// Render initial messages AFTER showing loaded resources
+ 		this.renderInitialMessages();
+@@ -1382,7 +1395,7 @@ export class InteractiveMode {
+ 		void this.maybeWarnAboutAnthropicSubscriptionAuth();
+ 
+ 		// Process initial messages
+-		if (initialMessage) {
++		if (initialMessage && (await this.acceptExternalInput(initialMessage, initialImages))) {
+ 			try {
+ 				await this.session.prompt(initialMessage, { images: initialImages });
+ 			} catch (error: unknown) {
+@@ -1393,6 +1406,7 @@ export class InteractiveMode {
+ 
+ 		if (initialMessages) {
+ 			for (const message of initialMessages) {
++				if (!(await this.acceptExternalInput(message))) break;
+ 				try {
+ 					await this.session.prompt(message);
+ 				} catch (error: unknown) {
+@@ -2433,7 +2447,7 @@ export class InteractiveMode {
+ 			change.kind === "updated"
+ 				? `${APP_NAME} was updated to ${change.version} while this session was running (${VERSION})`
+ 				: `The ${APP_NAME} installation this session runs from was removed or replaced`;
+-		const resumeCommand = formatResumeCommand(this.sessionManager);
++		const resumeCommand = formatResumeCommand(this.sessionManager, this.options.resumeCommandPrefix);
+ 		const restart = resumeCommand
+ 			? `Restart with \`${resumeCommand}\` to continue this session.`
+ 			: `Restart ${APP_NAME}.`;
+@@ -3471,7 +3485,7 @@ export class InteractiveMode {
+ 				this.editor.setText("");
+ 				return;
+ 			}
+-			if (text === "/share") {
++			if (text === "/share" || text.startsWith("/share ")) {
+ 				await this.handleShareCommand();
+ 				this.editor.setText("");
+ 				return;
+@@ -3600,6 +3614,8 @@ export class InteractiveMode {
+ 				}
+ 			}
+ 
++			if (!(await this.acceptExternalInput(text))) return;
++
+ 			// Queue input during compaction (extension commands execute immediately)
+ 			if (this.session.isCompacting) {
+ 				if (this.isExtensionCommand(text)) {
+@@ -4578,9 +4594,37 @@ export class InteractiveMode {
+ 	 */
+ 	private isShuttingDown = false;
+ 	private terminalLost = false;
++	private beforeQuitController?: AbortController;
+ 
+ 	private async shutdown(options?: { fromSignal?: boolean }): Promise<void> {
+ 		if (this.isShuttingDown) return;
++		if (options?.fromSignal) {
++			this.beforeQuitController?.abort();
++		} else if (this.beforeQuitController) {
++			return;
++		} else if (this.options.beforeInteractiveQuit) {
++			const controller = new AbortController();
++			this.beforeQuitController = controller;
++			try {
++				const proceed = await this.options.beforeInteractiveQuit(
++					this.session.extensionRunner.createCommandContext(),
++					controller.signal,
++				);
++				if (controller.signal.aborted || this.isShuttingDown) return;
++				if (!proceed) {
++					this.shutdownRequested = false;
++					return;
++				}
++			} catch {
++				if (!controller.signal.aborted) {
++					this.shutdownRequested = false;
++					this.showError("Could not complete exit. The session is still open.");
++				}
++				return;
++			} finally {
++				if (this.beforeQuitController === controller) this.beforeQuitController = undefined;
++			}
++		}
+ 		this.isShuttingDown = true;
+ 		// Keep signal handlers registered until terminal cleanup has completed.
+ 		// `signal-exit` checks the listener list during the same SIGTERM/SIGHUP
+@@ -4600,7 +4644,7 @@ export class InteractiveMode {
+ 			this.stop();
+ 			await flushStdout();
+ 			killTrackedDetachedChildren();
+-			process.exit(0);
++			process.exit(process.exitCode ?? 0);
+ 		}
+ 
+ 		// Interactive quit (Ctrl+D, Ctrl+C, /quit, extension shutdown()). Stop the
+@@ -4616,7 +4660,7 @@ export class InteractiveMode {
+ 		this.stop();
+ 		await this.runtimeHost.dispose();
+ 
+-		const resumeCommand = formatResumeCommand(this.sessionManager);
++		const resumeCommand = formatResumeCommand(this.sessionManager, this.options.resumeCommandPrefix);
+ 		if (resumeCommand) {
+ 			// Own line so the command can be selected with a triple-click (#12237).
+ 			process.stdout.write(`${chalk.dim("To resume this session:")}\n${resumeCommand}\n`);
+@@ -4626,7 +4670,7 @@ export class InteractiveMode {
+ 		// dispose() only starts killing a running `!` command, which on Windows loses the race with
+ 		// exit. After the last await, so it also catches a shell spawned after the abort.
+ 		killTrackedDetachedChildren();
+-		process.exit(0);
++		process.exit(process.exitCode ?? 0);
+ 	}
+ 
+ 	/**
+@@ -4644,6 +4688,7 @@ export class InteractiveMode {
+ 	private handleTerminalLost(error: Error): void {
+ 		if (this.terminalLost) return;
+ 		this.terminalLost = true;
++		this.beforeQuitController?.abort();
+ 		const exit = () => {
+ 			// dispose() only starts killing a running `!` command (see shutdown()).
+ 			killTrackedDetachedChildren();
+@@ -4797,6 +4842,8 @@ export class InteractiveMode {
+ 		const text = (this.editor.getExpandedText?.() ?? this.editor.getText()).trim();
+ 		if (!text) return;
+ 
++		if ((this.session.isCompacting || this.session.isStreaming) && !(await this.acceptExternalInput(text))) return;
++
+ 		// Queue input during compaction (extension commands execute immediately)
+ 		if (this.session.isCompacting) {
+ 			if (this.isExtensionCommand(text)) {
+@@ -5093,6 +5140,28 @@ export class InteractiveMode {
+ 		this.showStatus("Queued message for after compaction");
+ 	}
+ 
++	private async acceptExternalInput(text: string, images?: ImageContent[]): Promise<boolean> {
++		if (!this.options.beforeExternalMessage || this.isExtensionCommand(text)) return true;
++		try {
++			await this.options.beforeExternalMessage();
++			return true;
++		} catch (error) {
++			// Editor attachments are ordinary paths; initial CLI images use the same
++			// attachment representation as clipboard images when restored for editing.
++			const attachments = (images ?? []).map((image) => {
++				const extension = extensionForImageMimeType(image.mimeType) ?? "png";
++				const file = path.join(os.tmpdir(), `pi-input-${crypto.randomUUID()}.${extension}`);
++				fs.writeFileSync(file, Buffer.from(image.data, "base64"), { mode: 0o600, flag: "wx" });
++				return file;
++			});
++			const restored = [text, ...attachments].join("\n");
++			this.editor.setText(restored);
++			this.editor.addToHistory?.(restored);
++			this.showError(error instanceof Error ? error.message : "Input checkpoint failed");
++			return false;
++		}
++	}
++
+ 	private isExtensionCommand(text: string): boolean {
+ 		if (!text.startsWith("/")) return false;
+ 
+@@ -5251,7 +5320,6 @@ export class InteractiveMode {
+ 					steeringMode: this.session.steeringMode,
+ 					followUpMode: this.session.followUpMode,
+ 					transport: this.settingsManager.getTransport(),
+-					sessionShareDestination: this.settingsManager.getSessionShareDestination(),
+ 					httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
+ 					cacheWarmingMode: this.settingsManager.getCacheWarmingMode(),
+ 					thinkingLevel: this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
+@@ -5322,9 +5390,6 @@ export class InteractiveMode {
+ 						this.settingsManager.setTransport(transport);
+ 						this.session.agent.transport = transport;
+ 					},
+-					onSessionShareDestinationChange: (destination) => {
+-						this.settingsManager.setSessionShareDestination(destination);
+-					},
+ 					onHttpIdleTimeoutMsChange: (timeoutMs) => {
+ 						this.settingsManager.setHttpIdleTimeoutMs(timeoutMs);
+ 						configureHttpDispatcher(timeoutMs);
+@@ -6140,6 +6205,7 @@ export class InteractiveMode {
+ 	private getLoginProviderOptions(authType?: "oauth" | "api_key"): AuthSelectorProvider[] {
+ 		const options: AuthSelectorProvider[] = [];
+ 		for (const provider of this.session.modelRuntime.getProviders()) {
++			if (!this.session.modelRuntime.canManageCredentials(provider.id)) continue;
+ 			const authStatus = this.session.modelRuntime.getProviderAuthStatus(provider.id);
+ 			let status: AuthSelectorStatus | undefined;
+ 			if (authStatus.configured) {
+@@ -6176,6 +6242,7 @@ export class InteractiveMode {
+ 
+ 	private async getLogoutProviderOptions(): Promise<AuthSelectorProvider[]> {
+ 		return (await this.session.modelRuntime.listCredentials({ signal: AbortSignal.timeout(15_000) }))
++			.filter(({ providerId }) => this.session.modelRuntime.canManageCredentials(providerId))
+ 			.map(({ providerId, type }): AuthSelectorProvider => {
+ 				const provider = this.session.modelRuntime.getProvider(providerId);
+ 				return {
+@@ -6947,14 +7014,7 @@ export class InteractiveMode {
+ 	}
+ 
+ 	private async handleShareCommand(): Promise<void> {
+-		await shareSession({
+-			session: this.session,
+-			ui: this.ui,
+-			editorContainer: this.editorContainer,
+-			editor: this.editor,
+-			showStatus: (message) => this.showStatus(message),
+-			showError: (message) => this.showError(message),
+-		});
++		this.showError("Session sharing is disabled in this distribution.");
+ 	}
+ 
+ 	private async handleBugCommand(hint: string | undefined): Promise<void> {
+diff --git a/packages/coding-agent/src/modes/print-mode.ts b/packages/coding-agent/src/modes/print-mode.ts
+index 30f464e8ada2e7e5dd4056c550a460fbd53e51cc..00aeeca902265cd925e7a3e66908d7d6ccdf2e92 100644
+--- a/packages/coding-agent/src/modes/print-mode.ts
++++ b/packages/coding-agent/src/modes/print-mode.ts
+@@ -11,12 +11,14 @@ import type { AgentSessionRuntime } from "../core/agent-session-runtime.ts";
+ import { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } from "../core/output-guard.ts";
+ import { killTrackedDetachedChildren } from "../utils/shell.ts";
+ import { writeDiagnosticsToStderr } from "./diagnostics-stderr.ts";
++import { beforeExternalInput } from "./external-input.ts";
+ import { toJsonEvent } from "./json-event.ts";
+ 
+ /**
+  * Options for print mode.
+  */
+ export interface PrintModeOptions {
++	beforeExternalMessage?: () => Promise<void>;
+ 	/** Output mode: "text" for final response only, "json" for all events */
+ 	mode: "text" | "json";
+ 	/** Array of additional prompts to send after initialMessage */
+@@ -135,10 +137,12 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
+ 		await rebindSession();
+ 
+ 		if (initialMessage) {
++			await beforeExternalInput(session, initialMessage, options.beforeExternalMessage);
+ 			await session.prompt(initialMessage, { images: initialImages });
+ 		}
+ 
+ 		for (const message of messages) {
++			await beforeExternalInput(session, message, options.beforeExternalMessage);
+ 			await session.prompt(message);
+ 		}
+ 
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+index 213ce42d0f8e5a484405da7c1828409ee13f8481..b2af7fd8365c1fb86861cdff517c602547a6addc 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+@@ -27,6 +27,7 @@ import {
+ } from "../../core/output-guard.ts";
+ import { killTrackedDetachedChildren } from "../../utils/shell.ts";
+ import { writeDiagnosticsToStderr } from "../diagnostics-stderr.ts";
++import { beforeExternalInput } from "../external-input.ts";
+ import { type Theme, theme } from "../interactive/theme/theme.ts";
+ import { toJsonEvent } from "../json-event.ts";
+ import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.ts";
+@@ -52,7 +53,10 @@ export type {
+  * Run in RPC mode.
+  * Listens for JSON commands on stdin, outputs events and responses on stdout.
+  */
+-export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<never> {
++export async function runRpcMode(
++	runtimeHost: AgentSessionRuntime,
++	options: { beforeExternalMessage?: () => Promise<void> } = {},
++): Promise<never> {
+ 	takeOverStdout();
+ 	let session = runtimeHost.session;
+ 	let unsubscribe: (() => void) | undefined;
+@@ -407,6 +411,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 			// =================================================================
+ 
+ 			case "prompt": {
++				await beforeExternalInput(session, command.message, options.beforeExternalMessage);
+ 				// Start prompt handling immediately, but emit the authoritative response only after
+ 				// prompt preflight succeeds. Queued and immediately handled prompts also count as success.
+ 				let preflightSucceeded = false;
+@@ -435,11 +440,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 			}
+ 
+ 			case "steer": {
++				await beforeExternalInput(session, command.message, options.beforeExternalMessage);
+ 				const disposition = await session.steer(command.message, command.images, { source: "rpc" });
+ 				return success(id, "steer", { disposition });
+ 			}
+ 
+ 			case "follow_up": {
++				await beforeExternalInput(session, command.message, options.beforeExternalMessage);
+ 				const disposition = await session.followUp(command.message, command.images, { source: "rpc" });
+ 				return success(id, "follow_up", { disposition });
+ 			}
+@@ -743,7 +750,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 		// dispose() only starts killing a running `bash` command, which on Windows loses the race with
+ 		// exit. After the last await, so it also catches a shell spawned after the abort.
+ 		killTrackedDetachedChildren();
+-		process.exit(exitCode);
++		process.exit(exitCode === 0 ? (process.exitCode ?? 0) : exitCode);
+ 	}
+ 
+ 	/**
+diff --git a/packages/coding-agent/src/utils/tools-manager.ts b/packages/coding-agent/src/utils/tools-manager.ts
+index 3c8060625fa28197f7186cd3e2ab4f392641e512..025da90be3829bb6e8bcf7681096ca9aa56d44f1 100644
+--- a/packages/coding-agent/src/utils/tools-manager.ts
++++ b/packages/coding-agent/src/utils/tools-manager.ts
+@@ -1,7 +1,19 @@
+ import { type SpawnSyncReturns, spawnSync } from "child_process";
+-import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
++import {
++	accessSync,
++	chmodSync,
++	constants,
++	createWriteStream,
++	existsSync,
++	mkdirSync,
++	readdirSync,
++	realpathSync,
++	renameSync,
++	rmSync,
++	statSync,
++} from "fs";
+ import { arch, platform } from "os";
+-import { join } from "path";
++import { dirname, isAbsolute, join, normalize } from "path";
+ import { Readable } from "stream";
+ import { pipeline } from "stream/promises";
+ import { getBinDir, VERSION } from "../config.ts";
+@@ -11,6 +23,31 @@ import { getPiUserAgent } from "./pi-user-agent.ts";
+ const NETWORK_TIMEOUT_MS = 10_000;
+ const DOWNLOAD_TIMEOUT_MS = 120_000;
+ 
++// Replaced with immutable literals by the managed distribution build. Ordinary
++// Pi retains its cache/PATH/download behavior without a build selection.
++declare const PI_SANDBOX_HOST_TOOLS: Readonly<Partial<Record<"fd" | "rg", string>>> | undefined;
++
++function buildSelectedTool(tool: "fd" | "rg"): string | undefined {
++	if (typeof PI_SANDBOX_HOST_TOOLS === "undefined") return undefined;
++	const selected = PI_SANDBOX_HOST_TOOLS[tool];
++	if (selected === undefined) return undefined;
++	if (
++		typeof selected !== "string" ||
++		selected.includes("\0") ||
++		normalize(selected) !== selected ||
++		(!isAbsolute(selected) && selected !== `tools/bin/${tool}`)
++	)
++		throw new Error(`Invalid build-selected ${tool} path`);
++	const path = isAbsolute(selected) ? selected : join(dirname(realpathSync(process.execPath)), selected);
++	try {
++		if (!statSync(path).isFile()) throw new Error("not a regular file");
++		accessSync(path, constants.X_OK);
++	} catch (cause) {
++		throw new Error(`Build-selected ${tool} is unavailable: ${path}`, { cause });
++	}
++	return path;
++}
++
+ function isOfflineModeEnabled(): boolean {
+ 	const value = process.env.PI_OFFLINE;
+ 	if (!value) return false;
+@@ -70,6 +107,8 @@ function commandExists(cmd: string): boolean {
+ // Get the path to a tool (system-wide or in our tools dir).
+ // Reads the agent dir: do not call it while modules load, before main() has applied --agent-dir.
+ export function getToolPath(tool: "fd" | "rg"): string | null {
++	const selected = buildSelectedTool(tool);
++	if (selected !== undefined) return selected;
+ 	const config = TOOLS[tool];
+ 	if (!config) return null;
+ 
+diff --git a/packages/coding-agent/test/default-skill-paths.test.ts b/packages/coding-agent/test/default-skill-paths.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0216c3b3a14bb685667dd8117d57817fdb356bd4
+--- /dev/null
++++ b/packages/coding-agent/test/default-skill-paths.test.ts
+@@ -0,0 +1,317 @@
++import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { dirname, join, relative } from "node:path";
++import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
++import { DefaultPackageManager } from "../src/core/package-manager.ts";
++import { DefaultResourceLoader, type DefaultResourceLoaderOptions } from "../src/core/resource-loader.ts";
++import { type Settings, SettingsManager } from "../src/core/settings-manager.ts";
++import { formatSkillsForPrompt } from "../src/core/skills.ts";
++
++describe("embedding default skill discovery", () => {
++	let root: string;
++	let cwd: string;
++	let agentDir: string;
++	let shared: string;
++
++	beforeEach(() => {
++		root = mkdtempSync(join(tmpdir(), "pi-default-skills-"));
++		cwd = join(root, "workspace");
++		agentDir = join(root, "state");
++		shared = join(root, "shared");
++		for (const path of [cwd, agentDir, shared, join(cwd, ".git")]) mkdirSync(path, { recursive: true });
++		vi.stubEnv("HOME", root);
++		vi.stubEnv("PI_OFFLINE", "1");
++	});
++
++	afterEach(() => {
++		vi.restoreAllMocks();
++		vi.unstubAllEnvs();
++		rmSync(root, { recursive: true, force: true });
++	});
++
++	function skill(directory: string, name: string, description = name, extra = ""): string {
++		mkdirSync(directory, { recursive: true });
++		const file = join(directory, "SKILL.md");
++		writeFileSync(file, `---\nname: ${name}\ndescription: ${description}\n${extra}---\nSkill body\n`);
++		return file;
++	}
++
++	function settings(value: Settings, project = false): void {
++		const directory = project ? join(cwd, ".pi") : agentDir;
++		mkdirSync(directory, { recursive: true });
++		writeFileSync(join(directory, "settings.json"), JSON.stringify(value));
++	}
++
++	function loader(options: Partial<DefaultResourceLoaderOptions> = {}): DefaultResourceLoader {
++		return new DefaultResourceLoader({
++			cwd,
++			agentDir,
++			defaultSkillPaths: [shared],
++			noExtensions: true,
++			noThemes: true,
++			noPromptTemplates: true,
++			noContextFiles: true,
++			...options,
++		});
++	}
++
++	test("discovers shared skills without user setup and retains their authored source", async () => {
++		const file = skill(join(shared, "group", "review"), "review");
++		const resources = loader();
++		await resources.reload();
++		expect(resources.getSkills().skills).toEqual([
++			expect.objectContaining({
++				name: "review",
++				filePath: file,
++				sourceInfo: { path: file, source: "default", scope: "user", origin: "top-level", baseDir: shared },
++			}),
++		]);
++		expect(resources.getExtensions().extensions).toEqual([]);
++	});
++
++	test("uses native recursion, leaf boundaries, ignore files, and Markdown discovery", async () => {
++		const leaf = join(shared, "group", "review");
++		skill(leaf, "review");
++		skill(join(leaf, "scripts", "nested"), "not-discovered");
++		skill(join(shared, "ignored", "ignored"), "ignored");
++		skill(join(shared, ".private", "hidden"), "hidden");
++		skill(join(shared, "node_modules", "package"), "package");
++		writeFileSync(join(shared, ".gitignore"), "ignored/\n");
++		writeFileSync(join(leaf, "reference.md"), "Supporting documentation, not a skill.");
++		writeFileSync(join(shared, "standalone.md"), "---\nname: standalone\ndescription: Standalone skill\n---\nBody");
++		const resources = loader();
++		await resources.reload();
++		expect(
++			resources
++				.getSkills()
++				.skills.map((entry) => entry.name)
++				.sort(),
++		).toEqual(["review", "standalone"]);
++	});
++
++	test("keeps ordinary malformed-skill diagnostics and model-invocation metadata", async () => {
++		skill(join(shared, "manual"), "manual", "Manual skill", "disable-model-invocation: true\n");
++		const malformed = skill(join(shared, "malformed"), "malformed");
++		writeFileSync(malformed, "---\nname: malformed\n---\nMissing description");
++		const resources = loader();
++		await resources.reload();
++		expect(resources.getSkills().skills.map((entry) => entry.name)).toEqual(["manual"]);
++		expect(resources.getSkills().skills[0].disableModelInvocation).toBe(true);
++		expect(formatSkillsForPrompt(resources.getSkills().skills)).toBe("");
++		expect(resources.getSkills().diagnostics.some((entry) => entry.path === malformed)).toBe(true);
++	});
++
++	test.each([false, true])("user paths add sources without replacing defaults (empty=%s)", async (empty) => {
++		skill(join(shared, "shared"), "shared");
++		const personal = skill(join(root, "personal"), "personal");
++		settings({ skills: empty ? [] : [personal] });
++		const resources = loader();
++		await resources.reload();
++		expect(
++			resources
++				.getSkills()
++				.skills.map((entry) => entry.name)
++				.sort(),
++		).toEqual(empty ? ["shared"] : ["personal", "shared"]);
++	});
++
++	test.each(["directory", "subtree", "exact", "relative", "include", "exclude-wins"])(
++		"applies the ordinary global %s filter with the agent directory as base",
++		async (kind) => {
++			const file = skill(join(shared, "group", "directory-name"), "different-name");
++			const patterns: Record<string, string[]> = {
++				directory: ["!directory-name"],
++				subtree: [`!${join(shared, "group", "**")}`],
++				exact: [`-${file}`],
++				relative: [`-${relative(agentDir, file)}`],
++				include: ["!**", `+${file}`],
++				"exclude-wins": ["!**", `+${file}`, `-${file}`],
++			};
++			settings({ skills: patterns[kind] });
++			const resources = loader();
++			await resources.reload();
++			expect(resources.getSkills().skills.map((entry) => entry.filePath)).toEqual(kind === "include" ? [file] : []);
++		},
++	);
++
++	test("does not match YAML names or use the shared root as the relative filter base", async () => {
++		const file = skill(join(shared, "group", "directory-name"), "semantic-name");
++		settings({ skills: ["!semantic-name", `-${relative(shared, file)}`] });
++		const resources = loader();
++		await resources.reload();
++		expect(resources.getSkills().skills.map((entry) => entry.filePath)).toEqual([file]);
++	});
++
++	test("exact shared-file exclusion leaves a personal same-name skill available", async () => {
++		const file = skill(join(shared, "review"), "review");
++		const personal = skill(join(agentDir, "skills", "review"), "review");
++		settings({ skills: [`-${file}`] });
++		const resources = loader();
++		await resources.reload();
++		expect(resources.getSkills().skills.map((entry) => entry.filePath)).toEqual([personal]);
++		expect(resources.getSkills().diagnostics.filter((entry) => entry.type === "collision")).toEqual([]);
++	});
++
++	test.each([
++		"user-auto",
++		"user-settings",
++		"project-auto",
++		"project-settings",
++		"user-package",
++		"project-package",
++		"cli",
++	])("gives %s skills precedence over same-name shared defaults", async (source) => {
++		const sharedFile = skill(join(shared, "review"), "review");
++		let personal: string;
++		if (source === "user-auto") personal = skill(join(agentDir, "skills", "review"), "review");
++		else if (source === "project-auto") personal = skill(join(cwd, ".pi", "skills", "review"), "review");
++		else if (source.endsWith("package")) {
++			const pkg = join(root, "package");
++			personal = skill(join(pkg, "skills", "review"), "review");
++			writeFileSync(join(pkg, "package.json"), JSON.stringify({ pi: { skills: ["skills/review"] } }));
++			settings({ packages: [pkg] }, source === "project-package");
++		} else {
++			personal = skill(join(root, "personal", "review"), "review");
++			if (source !== "cli") settings({ skills: [personal] }, source === "project-settings");
++		}
++		const resources = loader({ additionalSkillPaths: source === "cli" ? [personal] : [] });
++		await resources.reload();
++		expect(resources.getSkills().skills.map((entry) => entry.filePath)).toEqual([personal]);
++		expect(resources.getSkills().diagnostics).toContainEqual(
++			expect.objectContaining({
++				type: "collision",
++				collision: expect.objectContaining({ winnerPath: personal, loserPath: sharedFile }),
++			}),
++		);
++	});
++
++	test("preserves all native sources' relative precedence", async () => {
++		const project = skill(join(cwd, ".pi", "skills", "review"), "review");
++		const user = skill(join(agentDir, "skills", "review"), "review");
++		const pkg = join(root, "package");
++		const packaged = skill(join(pkg, "skills", "review"), "review");
++		writeFileSync(join(pkg, "package.json"), JSON.stringify({ pi: { skills: ["skills/review"] } }));
++		settings({ packages: [pkg] });
++		const cli = skill(join(root, "cli", "review"), "review");
++		const defaultFile = skill(join(shared, "review"), "review");
++		const resources = loader({ additionalSkillPaths: [cli] });
++		for (const winner of [project, user, packaged, cli, defaultFile]) {
++			await resources.reload();
++			expect(resources.getSkills().skills.map((entry) => entry.filePath)).toEqual([winner]);
++			rmSync(dirname(winner), { recursive: true });
++		}
++	});
++
++	test("does not classify a package named default as a shared discovery source", async () => {
++		const pkg = join(agentDir, "default");
++		const packaged = skill(join(pkg, "skills", "review"), "review");
++		writeFileSync(join(pkg, "package.json"), JSON.stringify({ pi: { skills: ["skills/review"] } }));
++		settings({ packages: ["default"] });
++		const cli = skill(join(root, "cli", "review"), "review");
++		skill(join(shared, "review"), "review");
++		const resources = loader({ additionalSkillPaths: [cli] });
++		await resources.reload();
++		expect(resources.getSkills().skills).toEqual([
++			expect.objectContaining({
++				filePath: packaged,
++				sourceInfo: expect.objectContaining({ source: "default", origin: "package" }),
++			}),
++		]);
++	});
++
++	test.each([false, true])("does not revive an earlier disabled same-file occurrence (alias=%s)", async (alias) => {
++		const file = skill(join(shared, "review"), "review");
++		const earlier = alias ? join(root, "alias.md") : file;
++		if (alias) symlinkSync(file, earlier);
++		settings({ skills: [earlier, `-${earlier}`] }, true);
++		const manager = new DefaultPackageManager({
++			cwd,
++			agentDir,
++			settingsManager: SettingsManager.create(cwd, agentDir),
++			defaultSkillPaths: [shared],
++		});
++		expect((await manager.resolve()).skills).toEqual([
++			expect.objectContaining({
++				path: earlier,
++				enabled: false,
++				metadata: expect.objectContaining({ source: "local", scope: "project" }),
++			}),
++		]);
++		const resources = loader();
++		await resources.reload();
++		expect(resources.getSkills().skills).toEqual([]);
++	});
++
++	test("honors root order and deduplicates nested and aliased roots", async () => {
++		const first = join(shared, "first");
++		const winner = skill(join(first, "review"), "review");
++		const second = join(shared, "second");
++		skill(join(second, "review"), "review");
++		const alias = join(root, "alias");
++		symlinkSync(first, alias, "dir");
++		const resources = loader({ defaultSkillPaths: [alias, shared, first, second] });
++		await resources.reload();
++		expect(resources.getSkills().skills.map((entry) => entry.filePath)).toEqual([join(alias, "review", "SKILL.md")]);
++		expect(resources.getSkills().diagnostics.filter((entry) => entry.type === "collision")).toHaveLength(1);
++		expect(resources.getSkills().skills[0].sourceInfo?.baseDir).toBe(alias);
++		expect(winner).not.toBe(resources.getSkills().skills[0].filePath);
++	});
++
++	test("noSkills omits defaults and ordinary discovery but preserves explicit paths", async () => {
++		skill(join(shared, "shared"), "shared");
++		skill(join(agentDir, "skills", "personal"), "personal");
++		const cli = skill(join(root, "cli"), "explicit");
++		settings({ skills: ["!**"] });
++		const disabled = loader({ noSkills: true });
++		await disabled.reload();
++		expect(disabled.getSkills().skills).toEqual([]);
++		const explicit = loader({ noSkills: true, additionalSkillPaths: [cli] });
++		await explicit.reload();
++		expect(explicit.getSkills().skills.map((entry) => entry.filePath)).toEqual([cli]);
++	});
++
++	test("reload refreshes skill contents and filters while keeping the captured root list", async () => {
++		const file = skill(join(shared, "review"), "review", "Original");
++		const paths = [shared];
++		const resources = loader({ defaultSkillPaths: paths });
++		paths.length = 0;
++		await resources.reload();
++		expect(resources.getSkills().skills[0].description).toBe("Original");
++		skill(dirname(file), "review", "Updated");
++		const added = skill(join(shared, "added"), "added");
++		await resources.reload();
++		expect(resources.getSkills().skills.find((entry) => entry.name === "review")?.description).toBe("Updated");
++		settings({ skills: [`-${file}`] });
++		await resources.reload();
++		expect(resources.getSkills().skills.map((entry) => entry.filePath)).toEqual([added]);
++		rmSync(dirname(added), { recursive: true });
++		await resources.reload();
++		expect(resources.getSkills().skills).toEqual([]);
++	});
++
++	test("shared defaults do not depend on project trust or project filtering", async () => {
++		const file = skill(join(shared, "shared"), "shared");
++		skill(join(cwd, ".pi", "skills", "project"), "project");
++		settings({ skills: ["!**"], defaultTools: ["bash"] }, true);
++		const untrustedSettings = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
++		const untrusted = loader({ settingsManager: untrustedSettings });
++		await untrusted.reload();
++		expect(untrusted.getSkills().skills.map((entry) => entry.filePath)).toEqual([file]);
++		expect(untrustedSettings.isProjectTrusted()).toBe(false);
++		expect(untrustedSettings.getProjectSettings()).toEqual({});
++		const trusted = loader({ settingsManager: SettingsManager.create(cwd, agentDir, { projectTrusted: true }) });
++		await trusted.reload();
++		expect(trusted.getSkills().skills.map((entry) => entry.filePath)).toEqual([file]);
++	});
++
++	test("omitting the embedding option preserves ordinary Pi behavior", async () => {
++		const personal = skill(join(agentDir, "skills", "review"), "review");
++		skill(join(shared, "shared"), "shared");
++		const ordinary = loader({ defaultSkillPaths: undefined });
++		const empty = loader({ defaultSkillPaths: [] });
++		await ordinary.reload();
++		await empty.reload();
++		expect(ordinary.getSkills()).toEqual(empty.getSkills());
++		expect(ordinary.getSkills().skills.map((entry) => entry.filePath)).toEqual([personal]);
++	});
++});
+diff --git a/packages/coding-agent/test/footer-width.test.ts b/packages/coding-agent/test/footer-width.test.ts
+index 12c074d01075d8e1524519c856013f2dac21ea06..bad269520dc1e3477299c61b13565043109a5ac8 100644
+--- a/packages/coding-agent/test/footer-width.test.ts
++++ b/packages/coding-agent/test/footer-width.test.ts
+@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
+ import type { AgentSession } from "../src/core/agent-session.ts";
+ import type { ReadonlyFooterDataProvider } from "../src/core/footer-data-provider.ts";
+ import { FooterComponent, formatCwdForFooter } from "../src/modes/interactive/components/footer.ts";
+-import { initTheme } from "../src/modes/interactive/theme/theme.ts";
++import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
+ import { stripAnsi } from "../src/utils/ansi.ts";
+ 
+ type AssistantUsage = {
+@@ -92,10 +92,10 @@ function createSession(options: {
+ 	return session as unknown as AgentSession;
+ }
+ 
+-function createFooterData(providerCount: number): ReadonlyFooterDataProvider {
++function createFooterData(providerCount: number, statuses = new Map<string, string>()): ReadonlyFooterDataProvider {
+ 	const provider = {
+ 		getGitBranch: () => "main",
+-		getExtensionStatuses: () => new Map<string, string>(),
++		getExtensionStatuses: () => statuses,
+ 		getAvailableProviderCount: () => providerCount,
+ 		onBranchChange: (callback: () => void) => {
+ 			void callback;
+@@ -280,3 +280,101 @@ describe("FooterComponent width handling", () => {
+ 		expect(stats).not.toContain("(sub)");
+ 	});
+ });
++
++describe("FooterComponent inline extension statuses", () => {
++	beforeAll(() => {
++		initTheme(undefined, false);
++	});
++
++	it("uses spare padding between native stats and model information, retaining ANSI styles", () => {
++		const session = createSession({
++			sessionName: "review",
++			reasoning: true,
++			thinkingLevel: "medium",
++			routedModel: { model: { id: "routed-model" }, thinkingLevel: "high" },
++			usage: { input: 100, output: 10, cacheRead: 0, cacheWrite: 0, cost: { total: 0.01 } },
++		});
++		const colored = "\u001b[31mworker 2/4\u001b[0m";
++		const statuses = new Map([
++			["worker", colored],
++			["alpha", "ready\n now\t"],
++		]);
++		const baseline = new FooterComponent(session, createFooterData(2)).render(140);
++		const lines = new FooterComponent(session, createFooterData(2, statuses)).render(140);
++		expect(lines).toHaveLength(2);
++		expect(lines[0]).toBe(baseline[0]);
++		const plain = stripAnsi(lines[1]);
++		expect(plain).toContain("↑100 ↓10 $0.010 12.3%/200k (auto)  ready now worker 2/4");
++		const model = "(test) test-model • medium → routed-model • high";
++		expect(plain.indexOf(model)).toBe(stripAnsi(baseline[1]).indexOf(model));
++		expect(lines[1]).toContain(colored);
++		const afterStatus = lines[1].slice(lines[1].indexOf(colored) + colored.length);
++		expect(afterStatus).toBe(`\u001b[0m${theme.fg("dim", stripAnsi(afterStatus))}`);
++		expect(stripAnsi(afterStatus).trim()).toBe(model);
++		expect(lines[1]).toContain(theme.fg("dim", "↑100 ↓10 $0.010 12.3%/200k (auto)"));
++		expect(visibleWidth(lines[1])).toBe(140);
++	});
++
++	it("resets unterminated foreground, bold and background before native model styling", () => {
++		const session = createSession({ sessionName: "", reasoning: true, thinkingLevel: "medium" });
++		const status = "\u001b[31m\u001b[1m\u001b[44mworker 2/4";
++		const lines = new FooterComponent(session, createFooterData(2, new Map([["tasks", status]]))).render(100);
++		expect(lines).toHaveLength(2);
++		expect(lines[1]).toContain(status);
++		const afterStatus = lines[1].slice(lines[1].indexOf(status) + status.length);
++		expect(afterStatus).toBe(`\u001b[0m${theme.fg("dim", stripAnsi(afterStatus))}`);
++		expect(stripAnsi(afterStatus).trim()).toBe("(test) test-model • medium");
++		expect(visibleWidth(lines[1])).toBe(100);
++	});
++
++	it("fits by visible columns at the exact boundary, including colored wide text", () => {
++		const session = createSession({ sessionName: "", modelId: "m" });
++		const status = "\u001b[32m作業 2/4\u001b[0m";
++		const footer = new FooterComponent(session, createFooterData(1, new Map([["tasks", status]])));
++		const baseline = new FooterComponent(session, createFooterData(1));
++		const width = visibleWidth("12.3%/200k (auto)") + 2 + visibleWidth(status) + 2 + visibleWidth("m");
++		expect(footer.render(width)).toHaveLength(2);
++		expect(stripAnsi(footer.render(width)[1])).toBe("12.3%/200k (auto)  作業 2/4  m");
++		const narrower = footer.render(width - 1);
++		expect(narrower).toHaveLength(3);
++		expect(narrower.slice(0, 2)).toEqual(baseline.render(width - 1));
++		expect(narrower[2]).toBe(status);
++	});
++
++	it("retains an otherwise visible provider instead of replacing it with status", () => {
++		const session = createSession({ sessionName: "", modelId: "m", provider: "provider" });
++		const baseline = new FooterComponent(session, createFooterData(2));
++		const width = visibleWidth("12.3%/200k (auto)  (provider) m");
++		const lines = new FooterComponent(session, createFooterData(2, new Map([["tasks", "ready"]]))).render(width);
++		expect(lines).toHaveLength(3);
++		expect(lines.slice(0, 2)).toEqual(baseline.render(width));
++		expect(stripAnsi(lines[1])).toContain("(provider) m");
++		expect(lines[2]).toBe("ready");
++	});
++
++	it.each([1, 2, 4, 8, 20, 40])(
++		"keeps narrow footer rows within %i columns without reducing native information",
++		(width) => {
++			const session = createSession({ sessionName: "", modelId: "模".repeat(20), reasoning: true });
++			const statuses = new Map([["tasks", "\u001b[31m待機中\u001b[0m ".repeat(20)]]);
++			const baseline = new FooterComponent(session, createFooterData(2)).render(width);
++			const lines = new FooterComponent(session, createFooterData(2, statuses)).render(width);
++			expect(lines).toHaveLength(3);
++			expect(lines.slice(0, 2)).toEqual(baseline);
++			for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
++		},
++	);
++
++	it("responds to updates and removal without caching a status or retaining an empty row", () => {
++		const session = createSession({ sessionName: "" });
++		const statuses = new Map<string, string>();
++		const footer = new FooterComponent(session, createFooterData(1, statuses));
++		const baseline = footer.render(80);
++		statuses.set("tasks", "worker 2/4");
++		expect(stripAnsi(footer.render(80)[1])).toContain("worker 2/4");
++		statuses.set("tasks", "worker 0/4");
++		expect(stripAnsi(footer.render(80)[1])).toContain("worker 0/4");
++		statuses.delete("tasks");
++		expect(footer.render(80)).toEqual(baseline);
++	});
++});
+diff --git a/packages/coding-agent/test/format-resume-command.test.ts b/packages/coding-agent/test/format-resume-command.test.ts
+index acabb55ee084961ef70533c4c075fcea3a941524..42d5d846af2c07089da71c3e52cf78ec0792d49d 100644
+--- a/packages/coding-agent/test/format-resume-command.test.ts
++++ b/packages/coding-agent/test/format-resume-command.test.ts
+@@ -177,6 +177,20 @@ describe("formatResumeCommand", () => {
+ });
+ 
+ describe("getProgramResumeCommand", () => {
++	it("preserves embedding executable and leading selectors before state and session flags", () => {
++		setStdoutIsTTY(true);
++		process.env[ENV_AGENT_DIR] = "/tmp/managed-state";
++		const sessionManager = createSessionManager({ sessionFile: createTempFile(), sessionId: "test-session" });
++		const prefix = ["/opt/pi sandbox/bin/pi-sandbox", "--config", "/tmp/policy.toml", "--workspace-mode", "review"];
++		expect(getProgramResumeCommand(sessionManager, ["--no-mcp"], prefix)).toEqual({
++			argv: [...prefix, "--agent-dir", "/tmp/managed-state", "--session", "test-session", "--no-mcp"],
++			cwd: process.cwd(),
++		});
++		expect(formatResumeCommand(sessionManager, prefix)).toBe(
++			"'/opt/pi sandbox/bin/pi-sandbox' --config /tmp/policy.toml --workspace-mode review --agent-dir /tmp/managed-state --session test-session",
++		);
++	});
++
+ 	it("appends the flags as typed after the session, in the session's directory", () => {
+ 		const sessionFile = createTempFile();
+ 		const sessionManager = createSessionManager({ sessionFile, sessionId: "test-session" });
+diff --git a/packages/coding-agent/test/interactive-mode-startup-input.test.ts b/packages/coding-agent/test/interactive-mode-startup-input.test.ts
+index 28a0f48b80c0c29f3fd67bfd66abebe5d4249a58..d07d9292b4f483520e2bb057831cacad7bceac09 100644
+--- a/packages/coding-agent/test/interactive-mode-startup-input.test.ts
++++ b/packages/coding-agent/test/interactive-mode-startup-input.test.ts
+@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
+ import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
+ 
+ type SubmitContext = {
++	acceptExternalInput: (text: string) => Promise<boolean>;
+ 	defaultEditor: { onSubmit?: (text: string) => void };
+ 	editor: {
+ 		addToHistory?: (text: string) => void;
+@@ -38,6 +39,7 @@ const interactiveModePrototype = InteractiveMode.prototype as unknown as Interac
+ 
+ function createSubmitContext(): SubmitContext {
+ 	return {
++		acceptExternalInput: async () => true,
+ 		defaultEditor: {},
+ 		editor: {
+ 			addToHistory: vi.fn(),
+diff --git a/packages/coding-agent/test/managed-extensions.test.ts b/packages/coding-agent/test/managed-extensions.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..cf948542cb7ce689bb5216f9b8eef6f84d7669c3
+--- /dev/null
++++ b/packages/coding-agent/test/managed-extensions.test.ts
+@@ -0,0 +1,36 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { describe, expect, test, vi } from "vitest";
++import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
++import { builtInExtensions } from "../src/extensions/index.ts";
++
++describe("managed inline extension", () => {
++	test("loads only the forced inline factory with noExtensions, including after reload", async () => {
++		const tempDir = mkdtempSync(join(tmpdir(), "pi-managed-extensions-"));
++		const agentDir = join(tempDir, "agent");
++		const cwd = join(tempDir, "project");
++		const factory = vi.fn();
++		try {
++			for (const root of [agentDir, join(cwd, ".pi")]) {
++				mkdirSync(join(root, "extensions"), { recursive: true });
++				writeFileSync(join(root, "extensions", "unexpected.ts"), 'throw new Error("Must not load");');
++				writeFileSync(join(root, "settings.json"), JSON.stringify({ extensions: ["+builtin:mcp"] }));
++			}
++			const loader = new DefaultResourceLoader({
++				cwd,
++				agentDir,
++				noExtensions: true,
++				extensionFactories: [...builtInExtensions, { name: "managed", factory }],
++			});
++			for (let reload = 0; reload < 2; reload++) {
++				await loader.reload();
++				expect(loader.getExtensions().errors).toEqual([]);
++				expect(loader.getExtensions().extensions.map((extension) => extension.path)).toEqual(["<inline:managed>"]);
++			}
++			expect(factory).toHaveBeenCalledTimes(2);
++		} finally {
++			rmSync(tempDir, { recursive: true, force: true });
++		}
++	});
++});
+diff --git a/packages/coding-agent/test/managed-external-input.test.ts b/packages/coding-agent/test/managed-external-input.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9d179b985583116ccb049419c31b2849c6c7b3e
+--- /dev/null
++++ b/packages/coding-agent/test/managed-external-input.test.ts
+@@ -0,0 +1,102 @@
++import { readFileSync, unlinkSync } from "node:fs";
++import { describe, expect, it, vi } from "vitest";
++import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
++
++// These contexts exercise the real native adapters without opening a terminal.
++function mode(state = "idle", checkpoint = vi.fn(async () => {})) {
++	const text = "message\n/attachment.png";
++	const session = {
++		isCompacting: state === "compacting",
++		isStreaming: state === "streaming",
++		isBashRunning: false,
++		prompt: vi.fn(async () => {}),
++		extensionRunner: { getCommand: (name: string) => (name === "sandbox" ? {} : undefined) },
++	};
++	const editor = {
++		onSubmit: undefined as ((text: string) => Promise<void>) | undefined,
++		getText: () => text,
++		setText: vi.fn(),
++		addToHistory: vi.fn(),
++	};
++	const instance = Object.assign(Object.create(InteractiveMode.prototype), {
++		runtimeHost: { session },
++		options: { beforeExternalMessage: checkpoint },
++		defaultEditor: editor,
++		editor,
++		pendingUserInputs: [],
++		compactionQueuedMessages: [],
++		showError: vi.fn(),
++		showStatus: vi.fn(),
++		flushPendingBashComponents: vi.fn(),
++		updatePendingMessagesDisplay: vi.fn(),
++		ui: { requestRender: vi.fn() },
++		handleBashCommand: vi.fn(async () => {}),
++		updateEditorBorderColor: vi.fn(),
++	});
++	instance.setupEditorSubmitHandler();
++	return { instance, session, editor, checkpoint, text };
++}
++
++describe("TUI external input checkpoint", () => {
++	it.each(["idle", "streaming", "compacting"])(
++		"rejects %s input before any queue and restores text/attachments",
++		async (state) => {
++			const { instance, session, editor, text } = mode(
++				state,
++				vi.fn(async () => {
++					throw new Error("offline");
++				}),
++			);
++			await editor.onSubmit!(text);
++			expect(instance.pendingUserInputs).toEqual([]);
++			expect(instance.compactionQueuedMessages).toEqual([]);
++			expect(session.prompt).not.toHaveBeenCalled();
++			expect(editor.setText).toHaveBeenCalledWith(text);
++			expect(editor.addToHistory).toHaveBeenCalledWith(text);
++			expect(instance.showError).toHaveBeenCalledWith("offline");
++		},
++	);
++	it.each(["idle", "streaming", "compacting"])("checks Alt+Enter once in %s", async (state) => {
++		const { instance, checkpoint } = mode(state);
++		await instance.handleFollowUp();
++		await Promise.resolve();
++		expect(checkpoint).toHaveBeenCalledOnce();
++	});
++	it.each(["idle", "streaming", "compacting"])("registered commands bypass failure in %s", async (state) => {
++		const { editor, checkpoint } = mode(
++			state,
++			vi.fn(async () => {
++				throw new Error("offline");
++			}),
++		);
++		await editor.onSubmit!("/sandbox");
++		expect(checkpoint).not.toHaveBeenCalled();
++	});
++	it("human shell commands bypass the checkpoint", async () => {
++		const { editor, checkpoint, instance } = mode("idle");
++		await editor.onSubmit!("!pwd");
++		expect(checkpoint).not.toHaveBeenCalled();
++		expect(instance.handleBashCommand).toHaveBeenCalledWith("pwd", false);
++	});
++	it("restores rejected initial images as ordinary editable attachments", async () => {
++		const { instance, editor } = mode(
++			"idle",
++			vi.fn(async () => {
++				throw new Error("offline");
++			}),
++		);
++		expect(
++			await instance.acceptExternalInput("initial", [
++				{ type: "image", mimeType: "image/png", data: Buffer.from("image bytes").toString("base64") },
++			]),
++		).toBe(false);
++		const restored = editor.setText.mock.calls[0]![0] as string;
++		const file = restored.split("\n")[1]!;
++		try {
++			expect(readFileSync(file, "utf8")).toBe("image bytes");
++		} finally {
++			unlinkSync(file);
++		}
++		expect(restored.startsWith("initial\n")).toBe(true);
++	});
++});
+diff --git a/packages/coding-agent/test/managed-main-skills.test.ts b/packages/coding-agent/test/managed-main-skills.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e1e77c8f4de499976a97f69192a493c8fa6be08
+--- /dev/null
++++ b/packages/coding-agent/test/managed-main-skills.test.ts
+@@ -0,0 +1,160 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { InMemoryModelsStore } from "@earendil-works/pi-ai";
++import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
++import type { AgentSessionRuntime } from "../src/core/agent-session-runtime.ts";
++import { AuthStorage } from "../src/core/auth-storage.ts";
++import { ModelRuntime, type ModelRuntimeFactory } from "../src/core/model-runtime.ts";
++import { restoreStdout } from "../src/core/output-guard.ts";
++import { ProjectTrustStore } from "../src/core/trust-manager.ts";
++import { main } from "../src/main.ts";
++import * as theme from "../src/modes/interactive/theme/theme.ts";
++
++const modes = vi.hoisted(() => ({ rpc: vi.fn() }));
++vi.mock("../src/modes/index.ts", () => ({
++	InteractiveMode: class {},
++	runPrintMode: vi.fn(),
++	runRpcMode: modes.rpc,
++}));
++
++describe("main default skill roots", () => {
++	let root: string;
++	let cwd: string;
++	let agentDir: string;
++	let shared: string;
++	let sharedFile: string;
++	let createModelRuntime: ModelRuntimeFactory;
++	let originalExitCode: typeof process.exitCode;
++	const args = [
++		"--mode",
++		"rpc",
++		"--no-session",
++		"--no-extensions",
++		"--no-context-files",
++		"--no-prompt-templates",
++		"--no-themes",
++	];
++
++	beforeEach(() => {
++		root = mkdtempSync(join(tmpdir(), "pi-main-skills-"));
++		cwd = join(root, "workspace");
++		agentDir = join(root, "relocated-agent-state");
++		shared = join(root, "shared");
++		for (const path of [cwd, agentDir, shared, join(cwd, ".git")]) mkdirSync(path, { recursive: true });
++		sharedFile = join(shared, "SKILL.md");
++		writeFileSync(sharedFile, "---\nname: shared\ndescription: Shared fixture\n---\nBody");
++		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ setupComplete: true }));
++		const modelsPath = join(root, "models.json");
++		writeFileSync(
++			modelsPath,
++			JSON.stringify({
++				providers: {
++					openai: { api: "openai-responses", baseUrl: "https://example.invalid/v1", models: [{ id: "fixture" }] },
++				},
++			}),
++		);
++		createModelRuntime = (options) =>
++			ModelRuntime.create({
++				...options,
++				credentials: AuthStorage.inMemory({ openai: { type: "api_key", key: "unused" } }),
++				modelsPath,
++				modelsStore: new InMemoryModelsStore(),
++				includeBuiltinCatalog: false,
++				allowModelNetwork: false,
++				refreshOnCreate: false,
++			});
++		vi.stubEnv("HOME", root);
++		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
++		vi.stubEnv("PI_OFFLINE", "1");
++		vi.spyOn(process, "cwd").mockReturnValue(cwd);
++		vi.spyOn(theme, "initTheme").mockImplementation(() => {});
++		vi.spyOn(process.stdout, "write").mockReturnValue(true);
++		originalExitCode = process.exitCode;
++		process.exitCode = undefined;
++		modes.rpc.mockReset();
++	});
++
++	afterEach(() => {
++		restoreStdout();
++		process.exitCode = originalExitCode;
++		vi.restoreAllMocks();
++		vi.unstubAllEnvs();
++		rmSync(root, { recursive: true, force: true });
++	});
++
++	test("retains roots across new sessions and reload without activating distrusted project settings", async () => {
++		new ProjectTrustStore(agentDir).set(cwd, false);
++		modes.rpc.mockImplementation(async (runtime: AgentSessionRuntime) => {
++			try {
++				expect(runtime.services.agentDir).toBe(agentDir);
++				expect(runtime.services.settingsManager.isProjectTrusted()).toBe(false);
++				expect(runtime.services.resourceLoader.getSkills().skills.map((entry) => entry.filePath)).toEqual([
++					sharedFile,
++				]);
++				const projectSkill = join(cwd, ".pi", "skills", "project");
++				mkdirSync(projectSkill, { recursive: true });
++				writeFileSync(join(projectSkill, "SKILL.md"), "---\nname: project\ndescription: Untrusted\n---\nBody");
++				writeFileSync(join(cwd, ".pi", "settings.json"), JSON.stringify({ skills: ["!**"], defaultTools: [] }));
++				const original = runtime.session;
++				expect(await runtime.newSession()).toEqual({ cancelled: false });
++				expect(runtime.session).not.toBe(original);
++				expect(runtime.services.settingsManager.isProjectTrusted()).toBe(false);
++				expect(runtime.services.settingsManager.getProjectSettings()).toEqual({});
++				expect(runtime.services.resourceLoader.getSkills().skills.map((entry) => entry.filePath)).toEqual([
++					sharedFile,
++				]);
++				await runtime.session.reload();
++				expect(runtime.services.settingsManager.isProjectTrusted()).toBe(false);
++				expect(runtime.services.resourceLoader.getSkills().skills.map((entry) => entry.filePath)).toEqual([
++					sharedFile,
++				]);
++			} finally {
++				await runtime.dispose();
++			}
++		});
++		await main(args, { createModelRuntime, defaultSkillPaths: Object.freeze([shared]) });
++		expect(modes.rpc).toHaveBeenCalledOnce();
++	});
++
++	test("forwards the same defaults when switching to a different session workspace", async () => {
++		const other = join(root, "other-workspace");
++		mkdirSync(other);
++		const session = join(root, "other.jsonl");
++		writeFileSync(
++			session,
++			`${JSON.stringify({ type: "session", version: 3, id: "12345678-1234-4123-8123-123456789abc", timestamp: new Date().toISOString(), cwd: other })}\n`,
++		);
++		modes.rpc.mockImplementation(async (runtime: AgentSessionRuntime) => {
++			try {
++				expect(await runtime.switchSession(session)).toEqual({ cancelled: false });
++				expect(runtime.cwd).toBe(other);
++				expect(runtime.services.resourceLoader.getSkills().skills.map((entry) => entry.filePath)).toEqual([
++					sharedFile,
++				]);
++			} finally {
++				await runtime.dispose();
++			}
++		});
++		await main(args, { createModelRuntime, defaultSkillPaths: Object.freeze([shared]) });
++		expect(modes.rpc).toHaveBeenCalledOnce();
++	});
++
++	test.each([false, true])("keeps native --no-skills behavior with explicit selection=%s", async (explicit) => {
++		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ setupComplete: true, skills: ["!**"] }));
++		modes.rpc.mockImplementation(async (runtime: AgentSessionRuntime) => {
++			try {
++				expect(runtime.services.resourceLoader.getSkills().skills.map((entry) => entry.filePath)).toEqual(
++					explicit ? [sharedFile] : [],
++				);
++			} finally {
++				await runtime.dispose();
++			}
++		});
++		await main([...args, "--no-skills", ...(explicit ? ["--skill", sharedFile] : [])], {
++			createModelRuntime,
++			defaultSkillPaths: Object.freeze([shared]),
++		});
++		expect(modes.rpc).toHaveBeenCalledOnce();
++	});
++});
+diff --git a/packages/coding-agent/test/managed-main.test.ts b/packages/coding-agent/test/managed-main.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1999f2e12ddfd4171d07118114caf6f15153bd4
+--- /dev/null
++++ b/packages/coding-agent/test/managed-main.test.ts
+@@ -0,0 +1,202 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { InMemoryModelsStore } from "@earendil-works/pi-ai";
++import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
++import * as cliArguments from "../src/cli/args.ts";
++import * as authLogin from "../src/cli/auth-login.ts";
++import * as authLogout from "../src/cli/auth-logout.ts";
++import { getAgentDir } from "../src/config.ts";
++import { AuthStorage } from "../src/core/auth-storage.ts";
++import { ModelRuntime, type ModelRuntimeFactory } from "../src/core/model-runtime.ts";
++import { restoreStdout } from "../src/core/output-guard.ts";
++import { main } from "../src/main.ts";
++
++describe("managed main runtime injection", () => {
++	let tempDir: string;
++	let agentDir: string;
++	let modelsPath: string;
++	let originalExitCode: typeof process.exitCode;
++
++	beforeEach(() => {
++		tempDir = mkdtempSync(join(tmpdir(), "pi-managed-main-"));
++		agentDir = join(tempDir, "agent");
++		mkdirSync(agentDir);
++		modelsPath = join(tempDir, "models.json");
++		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ setupComplete: true }));
++		writeFileSync(
++			modelsPath,
++			JSON.stringify({
++				providers: {
++					openai: { api: "openai-responses", baseUrl: "https://example.invalid/v1", models: [{ id: "managed" }] },
++					"openai-codex": {
++						api: "openai-codex-responses",
++						baseUrl: "https://example.invalid/v1",
++						models: [{ id: "managed" }],
++					},
++				},
++			}),
++		);
++		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
++		vi.stubEnv("PI_OFFLINE", "1");
++		originalExitCode = process.exitCode;
++		process.exitCode = undefined;
++	});
++
++	afterEach(() => {
++		restoreStdout();
++		process.exitCode = originalExitCode;
++		vi.restoreAllMocks();
++		vi.unstubAllEnvs();
++		rmSync(tempDir, { recursive: true, force: true });
++	});
++
++	test.each(["--system-prompt", "--append-system-prompt"])(
++		"preserves --agent-dir as the value of %s when argument parsing belongs to the embedding application",
++		async (promptFlag) => {
++			const message = join(tempDir, "message-not-state");
++			const args = [
++				promptFlag,
++				"--agent-dir",
++				message,
++				"--print",
++				"--no-session",
++				"--no-extensions",
++				"--no-skills",
++				"--no-context-files",
++			];
++			const parseArgs = vi.spyOn(cliArguments, "parseArgs");
++			const failure = new Error("Stop before provider startup");
++			const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockRejectedValue(failure);
++			await expect(main(args, { parseAgentDir: false, createModelRuntime })).rejects.toBe(failure);
++			expect(parseArgs).toHaveBeenCalledExactlyOnceWith(args);
++			expect(parseArgs.mock.results[0]?.value).toMatchObject({
++				...(promptFlag === "--system-prompt"
++					? { systemPrompt: "--agent-dir" }
++					: { appendSystemPrompt: ["--agent-dir"] }),
++				messages: [message],
++			});
++			expect(createModelRuntime).toHaveBeenCalledOnce();
++			expect(getAgentDir()).toBe(agentDir);
++			expect(process.env.PI_CODING_AGENT_DIR).toBe(agentDir);
++		},
++	);
++
++	test.each([undefined, true])("retains native --agent-dir parsing with parseAgentDir %s", async (parseAgentDir) => {
++		const selectedDir = join(tempDir, "selected-agent");
++		mkdirSync(selectedDir);
++		writeFileSync(join(selectedDir, "settings.json"), JSON.stringify({ setupComplete: true }));
++		const args = ["--print", "--no-session", "--no-extensions", "--no-skills", "--no-context-files"];
++		const parseArgs = vi.spyOn(cliArguments, "parseArgs");
++		const failure = new Error("Stop before provider startup");
++		const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockRejectedValue(failure);
++		await expect(main(["--agent-dir", selectedDir, ...args], { parseAgentDir, createModelRuntime })).rejects.toBe(
++			failure,
++		);
++		expect(parseArgs).toHaveBeenCalledExactlyOnceWith(args);
++		expect(getAgentDir()).toBe(selectedDir);
++		expect(createModelRuntime).toHaveBeenCalledOnce();
++	});
++
++	test.each([["--help"], ["--list-models"], ["--print"], ["--mode", "json"], ["--mode", "rpc"]])(
++		"fails startup through the injected factory for %s",
++		async (...args) => {
++			const failure = new Error("Managed initialization failed");
++			const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockRejectedValue(failure);
++			await expect(
++				main([...args, "--no-session", "--no-extensions", "--no-skills", "--no-context-files"], {
++					createModelRuntime,
++				}),
++			).rejects.toBe(failure);
++			expect(createModelRuntime).toHaveBeenCalledExactlyOnceWith(
++				expect.objectContaining({
++					signal: expect.any(AbortSignal),
++				}),
++			);
++		},
++	);
++
++	test.each([
++		{ args: ["auth", "check", "--json", "--provider", "openai"], output: '"status":"ready"' },
++		{ args: ["auth", "check", "--json", "--no-refresh", "--provider", "openai"], output: '"status":"ready"' },
++		{ args: ["auth", "print-api-key", "--provider", "openai"], output: "managed-key" },
++		{ args: ["auth", "print-bearer-token", "--provider", "openai-codex"], output: "managed-token" },
++	])("uses the injected catalog for $args", async ({ args, output }) => {
++		const credentials = AuthStorage.inMemory({
++			openai: { type: "api_key", key: "managed-key" },
++			"openai-codex": { type: "oauth", access: "managed-token", refresh: "unused", expires: Date.now() + 3_600_000 },
++		});
++		const createModelRuntime = vi.fn<ModelRuntimeFactory>((options) =>
++			ModelRuntime.create({
++				...options,
++				credentials,
++				modelsPath,
++				modelsStore: new InMemoryModelsStore(),
++				includeBuiltinCatalog: false,
++				allowModelNetwork: false,
++				refreshOnCreate: false,
++			}),
++		);
++		const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
++		await main(args, { createModelRuntime });
++		expect(createModelRuntime).toHaveBeenCalledOnce();
++		expect(write.mock.calls.map(([chunk]) => String(chunk)).join("")).toContain(output);
++		expect(process.exitCode ?? 0).toBe(0);
++	});
++
++	test.each(["login", "logout"])("native auth %s fails through the injected runtime factory", async (command) => {
++		const failure = new Error("Managed auth initialization failed");
++		const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockRejectedValue(failure);
++		await expect(main(["auth", command, "openai", "--offline"], { createModelRuntime })).rejects.toBe(failure);
++		expect(createModelRuntime).toHaveBeenCalledExactlyOnceWith(
++			expect.objectContaining({ allowModelNetwork: false, signal: expect.any(AbortSignal) }),
++		);
++	});
++
++	test.each(["login", "logout"])(
++		"native auth %s uses embedding authority and settles pending credentials",
++		async (command) => {
++			const runtime = await ModelRuntime.create({
++				credentials: AuthStorage.inMemory(),
++				modelsPath,
++				modelsStore: new InMemoryModelsStore(),
++				includeBuiltinCatalog: false,
++				allowModelNetwork: false,
++				refreshOnCreate: false,
++			});
++			const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockResolvedValue(runtime);
++			const execute =
++				command === "login"
++					? vi.spyOn(authLogin, "runAuthLogin").mockResolvedValue(0)
++					: vi.spyOn(authLogout, "runAuthLogout").mockResolvedValue(0);
++			let release!: () => void;
++			const settling = new Promise<void>((resolve) => {
++				release = resolve;
++			});
++			const settle = vi.spyOn(runtime, "settleCredentialWrites").mockReturnValue(settling);
++			let completed = false;
++			const operation = main(["auth", command, "openai", "--offline"], {
++				createModelRuntime,
++				allowAuthMcpConfiguration: false,
++			}).then(() => {
++				completed = true;
++			});
++			try {
++				await vi.waitFor(() => expect(settle).toHaveBeenCalledOnce());
++				expect(completed).toBe(false);
++				expect(execute).toHaveBeenCalledExactlyOnceWith(
++					["openai"],
++					expect.objectContaining({
++						modelRuntime: runtime,
++						...(command === "login" ? { configureMcp: false } : {}),
++					}),
++				);
++			} finally {
++				release();
++				await operation;
++			}
++			expect(completed).toBe(true);
++			expect(createModelRuntime).toHaveBeenCalledOnce();
++		},
++	);
++});
+diff --git a/packages/coding-agent/test/managed-session-cwd.test.ts b/packages/coding-agent/test/managed-session-cwd.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfd71276beb9c2a716fa8d936775459c45e2a36c
+--- /dev/null
++++ b/packages/coding-agent/test/managed-session-cwd.test.ts
+@@ -0,0 +1,143 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterEach, describe, expect, test, vi } from "vitest";
++import type { AgentSession } from "../src/core/agent-session.ts";
++import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "../src/core/agent-session-runtime.ts";
++import {
++	type AgentSessionServices,
++	createAgentSessionFromServices,
++	createAgentSessionServices,
++} from "../src/core/agent-session-services.ts";
++import { AuthStorage } from "../src/core/auth-storage.ts";
++import { ModelRuntime } from "../src/core/model-runtime.ts";
++import { restoreStdout } from "../src/core/output-guard.ts";
++import { SessionManager } from "../src/core/session-manager.ts";
++import { SettingsManager } from "../src/core/settings-manager.ts";
++import { main } from "../src/main.ts";
++
++const roots: string[] = [];
++afterEach(() => {
++	restoreStdout();
++	vi.restoreAllMocks();
++	vi.unstubAllEnvs();
++	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
++});
++function fixture() {
++	const root = mkdtempSync(join(tmpdir(), "managed-session-cwd-"));
++	roots.push(root);
++	const cwd = join(root, "current");
++	const other = join(root, "foreign");
++	const agentDir = join(root, "agent");
++	for (const dir of [cwd, other, agentDir]) mkdirSync(dir);
++	const path = join(root, "foreign.jsonl");
++	writeFileSync(
++		path,
++		JSON.stringify({
++			type: "session",
++			version: 3,
++			id: "12345678-1234-4123-8123-123456789abc",
++			timestamp: new Date().toISOString(),
++			cwd: other,
++		}) + "\n",
++	);
++	const validateSessionCwd = vi.fn((candidate: string) => {
++		if (candidate !== cwd) throw new Error("Workspace rejected");
++	});
++	return { root, cwd, other, agentDir, path, validateSessionCwd };
++}
++
++describe("managed session workspace admission", () => {
++	test("checks initial CLI session selection before target settings and resources", async () => {
++		const f = fixture();
++		vi.stubEnv("PI_CODING_AGENT_DIR", f.agentDir);
++		vi.stubEnv("PI_OFFLINE", "1");
++		writeFileSync(join(f.agentDir, "settings.json"), JSON.stringify({ setupComplete: true }));
++		const settings = vi.spyOn(SettingsManager, "create");
++		const createModelRuntime = vi.fn().mockRejectedValue(new Error("Unexpected model initialization"));
++		await expect(
++			main(["--mode", "rpc", "--session", f.path, "--no-extensions"], {
++				validateSessionCwd: f.validateSessionCwd,
++				createModelRuntime,
++			}),
++		).rejects.toThrow("Workspace rejected");
++		expect(settings.mock.calls.some(([cwd]) => cwd === f.other)).toBe(false);
++		expect(createModelRuntime).not.toHaveBeenCalled();
++	});
++	test("rejects initial runtime before invoking its factory", async () => {
++		const f = fixture();
++		const factory = vi.fn<CreateAgentSessionRuntimeFactory>();
++		await expect(
++			createAgentSessionRuntime(factory, {
++				cwd: f.other,
++				agentDir: f.agentDir,
++				sessionManager: SessionManager.open(f.path),
++				validateSessionCwd: f.validateSessionCwd,
++			}),
++		).rejects.toThrow("Workspace rejected");
++		expect(factory).not.toHaveBeenCalled();
++	});
++	test("rejects switch and import before invalidating the healthy session or loading target resources", async () => {
++		const f = fixture();
++		const abort = vi.fn(async () => {});
++		const dispose = vi.fn();
++		const manager = SessionManager.create(f.cwd, join(f.root, "sessions"));
++		const session = {
++			sessionManager: manager,
++			sessionFile: manager.getSessionFile(),
++			abort,
++			dispose,
++			extensionRunner: { hasHandlers: () => false },
++		} as unknown as AgentSession;
++		const factory = vi.fn<CreateAgentSessionRuntimeFactory>().mockResolvedValue({
++			session,
++			services: { cwd: f.cwd, agentDir: f.agentDir } as AgentSessionServices,
++			diagnostics: [],
++			extensionsResult: {} as never,
++		});
++		const host = await createAgentSessionRuntime(factory, {
++			cwd: f.cwd,
++			agentDir: f.agentDir,
++			sessionManager: manager,
++			validateSessionCwd: f.validateSessionCwd,
++		});
++		await expect(host.switchSession(f.path)).rejects.toThrow("Workspace rejected");
++		await expect(host.importFromJsonl(f.path)).rejects.toThrow("Workspace rejected");
++		expect(factory).toHaveBeenCalledTimes(1);
++		expect(abort).not.toHaveBeenCalled();
++		expect(dispose).not.toHaveBeenCalled();
++		expect(host.session).toBe(session);
++	});
++	test("rejects reload before project settings or resources are read", async () => {
++		const f = fixture();
++		const modelRuntime = await ModelRuntime.create({
++			credentials: AuthStorage.inMemory(),
++			modelsPath: null,
++			includeBuiltinCatalog: false,
++			refreshOnCreate: false,
++		});
++		const services = await createAgentSessionServices({
++			cwd: f.cwd,
++			agentDir: f.agentDir,
++			modelRuntime,
++			resourceLoaderOptions: { noExtensions: true, noSkills: true, noThemes: true, noPromptTemplates: true },
++		});
++		const { session } = await createAgentSessionFromServices({
++			services,
++			sessionManager: SessionManager.inMemory(f.cwd),
++			validateSessionCwd: f.validateSessionCwd,
++		});
++		const settings = vi.spyOn(services.settingsManager, "reload");
++		const resources = vi.spyOn(services.resourceLoader, "reload");
++		f.validateSessionCwd.mockImplementation(() => {
++			throw new Error("Workspace changed");
++		});
++		try {
++			await expect(session.reload()).rejects.toThrow("Workspace changed");
++			expect(settings).not.toHaveBeenCalled();
++			expect(resources).not.toHaveBeenCalled();
++		} finally {
++			session.dispose();
++		}
++	});
++});
+diff --git a/packages/coding-agent/test/managed-session-maintenance.test.ts b/packages/coding-agent/test/managed-session-maintenance.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5f5fb47d73bae87e214e1d752bda18e0d714401
+--- /dev/null
++++ b/packages/coding-agent/test/managed-session-maintenance.test.ts
+@@ -0,0 +1,248 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { InMemoryModelsStore } from "@earendil-works/pi-ai";
++import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
++import { ENV_SESSION_DIR } from "../src/config.ts";
++import { AuthStorage } from "../src/core/auth-storage.ts";
++import { ModelRuntime, type ModelRuntimeFactory } from "../src/core/model-runtime.ts";
++import { restoreStdout } from "../src/core/output-guard.ts";
++import { type MainOptions, main } from "../src/main.ts";
++import * as theme from "../src/modes/interactive/theme/theme.ts";
++
++const modes = vi.hoisted(() => ({ interactive: vi.fn(), print: vi.fn(), rpc: vi.fn() }));
++vi.mock("../src/modes/index.ts", () => ({
++	InteractiveMode: class {
++		run = modes.interactive;
++	},
++	runPrintMode: modes.print,
++	runRpcMode: modes.rpc,
++}));
++
++describe("managed startup maintenance", () => {
++	let root: string;
++	let agentDir: string;
++	let createModelRuntime: ModelRuntimeFactory;
++	let originalStdinTTY: PropertyDescriptor | undefined;
++	let originalStdoutTTY: PropertyDescriptor | undefined;
++	let originalExitCode: typeof process.exitCode;
++	const safeArgs = ["--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes"];
++
++	beforeEach(() => {
++		root = mkdtempSync(join(tmpdir(), "managed-session-maintenance-"));
++		agentDir = join(root, "agent");
++		mkdirSync(agentDir);
++		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ setupComplete: true }));
++		const modelsPath = join(root, "models.json");
++		writeFileSync(
++			modelsPath,
++			JSON.stringify({
++				providers: {
++					openai: { api: "openai-responses", baseUrl: "https://example.invalid/v1", models: [{ id: "managed" }] },
++				},
++			}),
++		);
++		createModelRuntime = (options) =>
++			ModelRuntime.create({
++				...options,
++				credentials: AuthStorage.inMemory({ openai: { type: "api_key", key: "unused" } }),
++				modelsPath,
++				modelsStore: new InMemoryModelsStore(),
++				includeBuiltinCatalog: false,
++				allowModelNetwork: false,
++				refreshOnCreate: false,
++			});
++		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
++		vi.stubEnv("PI_OFFLINE", "1");
++		vi.stubEnv(ENV_SESSION_DIR, "");
++		vi.spyOn(process, "cwd").mockReturnValue(root);
++		vi.spyOn(theme, "initTheme").mockImplementation(() => {});
++		vi.spyOn(process.stdout, "write").mockReturnValue(true);
++		originalStdinTTY = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
++		originalStdoutTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
++		Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
++		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
++		originalExitCode = process.exitCode;
++		process.exitCode = undefined;
++		modes.interactive.mockReset().mockResolvedValue(undefined);
++		modes.print.mockReset().mockResolvedValue(0);
++		modes.rpc.mockReset().mockResolvedValue(undefined);
++	});
++
++	afterEach(() => {
++		restoreStdout();
++		process.exitCode = originalExitCode;
++		vi.restoreAllMocks();
++		vi.unstubAllEnvs();
++		if (originalStdinTTY) Object.defineProperty(process.stdin, "isTTY", originalStdinTTY);
++		else Reflect.deleteProperty(process.stdin, "isTTY");
++		if (originalStdoutTTY) Object.defineProperty(process.stdout, "isTTY", originalStdoutTTY);
++		else Reflect.deleteProperty(process.stdout, "isTTY");
++		rmSync(root, { recursive: true, force: true });
++	});
++
++	test.each([
++		{ args: [], mode: "interactive", runner: modes.interactive },
++		{ args: ["--print"], mode: "print", runner: modes.print },
++		{ args: ["--mode", "json"], mode: "json", runner: modes.print },
++		{ args: ["--mode", "rpc"], mode: "rpc", runner: modes.rpc },
++	])("awaits maintenance before launching $mode", async ({ args, mode, runner }) => {
++		const entered = Promise.withResolvers<void>();
++		const finish = Promise.withResolvers<void>();
++		const beforeRun = vi.fn<NonNullable<MainOptions["beforeRun"]>>(async () => {
++			entered.resolve();
++			await finish.promise;
++		});
++		const running = main([...args, ...safeArgs, "--no-session"], { createModelRuntime, beforeRun });
++		await entered.promise;
++		expect(beforeRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode, sessionDir: undefined }));
++		expect(beforeRun.mock.calls[0][0].sessionManager.getSessionFile()).toBeUndefined();
++		expect(theme.initTheme).not.toHaveBeenCalled();
++		expect(runner).not.toHaveBeenCalled();
++		finish.resolve();
++		await running;
++		expect(theme.initTheme).toHaveBeenCalledOnce();
++		expect(runner).toHaveBeenCalledOnce();
++	});
++
++	test("waits before consuming piped input", async () => {
++		Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: false });
++		const resume = vi.spyOn(process.stdin, "resume");
++		const stop = new Error("Maintenance stopped startup");
++		const beforeRun = vi.fn<NonNullable<MainOptions["beforeRun"]>>(async ({ mode }) => {
++			expect(mode).toBe("print");
++			await Promise.resolve();
++			throw stop;
++		});
++		await expect(main([...safeArgs, "--no-session"], { createModelRuntime, beforeRun })).rejects.toBe(stop);
++		expect(resume).not.toHaveBeenCalled();
++		expect(modes.print).not.toHaveBeenCalled();
++	});
++
++	test("passes the selected session and normalized custom directory", async () => {
++		const file = join(root, "selected.jsonl");
++		writeFileSync(
++			file,
++			`${JSON.stringify({ type: "session", version: 3, id: "12345678-1234-4123-8123-123456789abc", timestamp: new Date().toISOString(), cwd: root })}\n`,
++		);
++		const beforeRun = vi.fn<NonNullable<MainOptions["beforeRun"]>>(async () => {});
++		const custom = join(root, "custom");
++		await main([...safeArgs, "--mode", "rpc", "--session", file, "--session-dir", `${custom}/../custom`], {
++			createModelRuntime,
++			beforeRun,
++		});
++		expect(beforeRun.mock.calls[0][0].sessionManager.getSessionFile()).toBe(file);
++		expect(beforeRun.mock.calls[0][0].sessionDir).toBe(custom);
++	});
++
++	test.each(["cli", "environment", "settings"])(
++		"preserves the custom directory from %s with --no-session",
++		async (source) => {
++			const args = [...safeArgs, "--mode", "rpc", "--no-session"];
++			if (source === "cli") args.push("--session-dir", "custom");
++			if (source === "environment") vi.stubEnv(ENV_SESSION_DIR, "custom");
++			if (source === "settings")
++				writeFileSync(
++					join(agentDir, "settings.json"),
++					JSON.stringify({ setupComplete: true, sessionDir: "custom" }),
++				);
++			const beforeRun = vi.fn<NonNullable<MainOptions["beforeRun"]>>(async () => {});
++			await main(args, { createModelRuntime, beforeRun });
++			expect(beforeRun.mock.calls[0][0].sessionDir).toBe(join(root, "custom"));
++			expect(beforeRun.mock.calls[0][0].sessionManager.getSessionFile()).toBeUndefined();
++		},
++	);
++
++	test("treats an empty session directory setting as default storage", async () => {
++		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ setupComplete: true, sessionDir: "" }));
++		const beforeRun = vi.fn<NonNullable<MainOptions["beforeRun"]>>(async () => {});
++		await main([...safeArgs, "--mode", "rpc"], { createModelRuntime, beforeRun });
++		expect(beforeRun.mock.calls[0][0].sessionDir).toBeUndefined();
++		expect(beforeRun.mock.calls[0][0].sessionManager.getSessionDir()).toContain(join(agentDir, "sessions"));
++	});
++
++	test.each([["--help"], ["--list-models"], ["--version"]])("skips maintenance for %s", async (...args) => {
++		const exit = new Error("Metadata exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exit;
++		});
++		const beforeRun = vi.fn<NonNullable<MainOptions["beforeRun"]>>();
++		await expect(main([...args, ...safeArgs], { createModelRuntime, beforeRun })).rejects.toBe(exit);
++		expect(beforeRun).not.toHaveBeenCalled();
++	});
++
++	test.each([
++		{ args: [], runner: modes.interactive },
++		{ args: ["--print"], runner: modes.print },
++		{ args: ["--mode", "rpc"], runner: modes.rpc },
++	])("awaits final initialization before dispatching $args", async ({ args, runner }) => {
++		const entered = Promise.withResolvers<void>();
++		const finish = Promise.withResolvers<void>();
++		const beforeInterface = vi.fn(async () => {
++			entered.resolve();
++			await finish.promise;
++		});
++		const running = main([...args, ...safeArgs, "--no-session"], { createModelRuntime, beforeInterface });
++		await entered.promise;
++		expect(beforeInterface).toHaveBeenCalledOnce();
++		expect(runner).not.toHaveBeenCalled();
++		finish.resolve();
++		await running;
++		expect(runner).toHaveBeenCalledOnce();
++	});
++
++	test.each([[], ["--print"], ["--mode", "rpc"]])(
++		"propagates final initialization failure for $0",
++		async (...args) => {
++			const failure = new Error("Backend startup failed");
++			const beforeInterface = vi.fn(async () => {
++				throw failure;
++			});
++			await expect(
++				main([...args, ...safeArgs, "--no-session"], { createModelRuntime, beforeInterface }),
++			).rejects.toBe(failure);
++			expect(modes.interactive).not.toHaveBeenCalled();
++			expect(modes.print).not.toHaveBeenCalled();
++			expect(modes.rpc).not.toHaveBeenCalled();
++		},
++	);
++
++	test.each([
++		["--help"],
++		["--list-models"],
++		["--version"],
++		["--mode", "invalid"],
++		["--mode", "rpc", "--model", "missing-model"],
++	])("skips final initialization for metadata or invalid arguments $0", async (...args) => {
++		const exit = new Error("Early exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exit;
++		});
++		const beforeInterface = vi.fn<NonNullable<MainOptions["beforeInterface"]>>();
++		await expect(main([...args, ...safeArgs], { createModelRuntime, beforeInterface })).rejects.toBe(exit);
++		expect(beforeInterface).not.toHaveBeenCalled();
++		expect(modes.interactive).not.toHaveBeenCalled();
++		expect(modes.print).not.toHaveBeenCalled();
++		expect(modes.rpc).not.toHaveBeenCalled();
++	});
++
++	test("skips final initialization for an unsupported startup benchmark mode", async () => {
++		vi.stubEnv("PI_STARTUP_BENCHMARK", "1");
++		const exit = new Error("Invalid benchmark exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exit;
++		});
++		const beforeInterface = vi.fn<NonNullable<MainOptions["beforeInterface"]>>();
++		await expect(main([...safeArgs, "--mode", "rpc"], { createModelRuntime, beforeInterface })).rejects.toBe(exit);
++		expect(beforeInterface).not.toHaveBeenCalled();
++	});
++
++	test("skips maintenance for authentication commands", async () => {
++		const beforeRun = vi.fn<NonNullable<MainOptions["beforeRun"]>>();
++		const beforeInterface = vi.fn<NonNullable<MainOptions["beforeInterface"]>>();
++		await main(["auth", "print-api-key", "--provider", "openai"], { createModelRuntime, beforeRun, beforeInterface });
++		expect(beforeInterface).not.toHaveBeenCalled();
++		expect(beforeRun).not.toHaveBeenCalled();
++		expect(process.exitCode ?? 0).toBe(0);
++	});
++});
+diff --git a/packages/coding-agent/test/managed-session-sharing.test.ts b/packages/coding-agent/test/managed-session-sharing.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f6620809aa0d530763620b59a62845495891909
+--- /dev/null
++++ b/packages/coding-agent/test/managed-session-sharing.test.ts
+@@ -0,0 +1,54 @@
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
++import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
++
++describe("managed session sharing", () => {
++	afterEach(() => {
++		vi.restoreAllMocks();
++		vi.unstubAllEnvs();
++	});
++
++	it("does not advertise sharing but retains local export", () => {
++		expect(BUILTIN_SLASH_COMMANDS.some((command) => command.name === "share")).toBe(false);
++		expect(BUILTIN_SLASH_COMMANDS.some((command) => command.name === "export")).toBe(true);
++	});
++
++	it.each(["auto", "gist", "radius"])(
++		"rejects %s sharing without accessing the session or exporting content",
++		async (destination) => {
++			const showError = vi.fn();
++			const context = new Proxy(
++				{ showError, settingsManager: { getSessionShareDestination: () => destination } },
++				{
++					get(target, property) {
++						if (property === "showError") return target.showError;
++						throw new Error(`Sharing must not access ${String(property)}`);
++					},
++				},
++			);
++			const handleShareCommand = Reflect.get(InteractiveMode.prototype, "handleShareCommand") as (
++				this: typeof context,
++			) => Promise<void>;
++			await handleShareCommand.call(context);
++			expect(showError).toHaveBeenCalledExactlyOnceWith("Session sharing is disabled in this distribution.");
++		},
++	);
++
++	it("offline mode blocks package checks before accessing session state", async () => {
++		vi.stubEnv("PI_OFFLINE", "1");
++		const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected external callback"));
++		const context = new Proxy(
++			{},
++			{
++				get(_target, property) {
++					throw new Error(`Offline checks must not access ${String(property)}`);
++				},
++			},
++		);
++		const checkForPackageUpdates = Reflect.get(InteractiveMode.prototype, "checkForPackageUpdates") as (
++			this: typeof context,
++		) => Promise<string[]>;
++		await expect(checkForPackageUpdates.call(context)).resolves.toEqual([]);
++		expect(fetch).not.toHaveBeenCalled();
++	});
++});
+diff --git a/packages/coding-agent/test/managed-shutdown-status.test.ts b/packages/coding-agent/test/managed-shutdown-status.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a66b8188f009dea079a7fe236d24e0257f9dbc8
+--- /dev/null
++++ b/packages/coding-agent/test/managed-shutdown-status.test.ts
+@@ -0,0 +1,216 @@
++import { afterEach, describe, expect, test, vi } from "vitest";
++import type { AgentSessionRuntime } from "../src/core/agent-session-runtime.ts";
++import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
++import { runRpcMode } from "../src/modes/rpc/rpc-mode.ts";
++
++vi.mock("../src/core/output-guard.ts", () => ({
++	flushRawStdout: vi.fn(async () => {}),
++	takeOverStdout: vi.fn(),
++	waitForRawStdoutBackpressure: vi.fn(async () => {}),
++	writeRawStdout: vi.fn(),
++}));
++vi.mock("../src/modes/rpc/jsonl.ts", () => ({
++	attachJsonlLineReader: () => () => {},
++	serializeJsonLine: (value: unknown) => JSON.stringify(value),
++}));
++
++const originalExitCode = process.exitCode;
++afterEach(() => {
++	process.exitCode = originalExitCode;
++	vi.restoreAllMocks();
++	vi.useRealTimers();
++});
++
++describe("graceful shutdown status", () => {
++	test.each([
++		{ code: 0, signal: undefined, expected: 0 },
++		{ code: 1, signal: undefined, expected: 1 },
++		{ code: 1, signal: "SIGTERM" as const, expected: 143 },
++	])("RPC retains cleanup status $code and signal $signal", async ({ code, signal, expected }) => {
++		process.exitCode = undefined;
++		const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
++		vi.spyOn(process.stdin, "pause").mockReturnValue(process.stdin);
++		const existingInput = new Set(process.stdin.listeners("end"));
++		const existingSignals = new Set(process.listeners("SIGTERM"));
++		const disposed = vi.fn(async () => {
++			process.exitCode = code;
++		});
++		const runtime = {
++			session: {
++				bindExtensions: async () => {},
++				subscribe: () => () => {},
++				agent: { subscribe: () => () => {} },
++			},
++			setRebindSession: () => {},
++			dispose: disposed,
++		} as unknown as AgentSessionRuntime;
++		void runRpcMode(runtime);
++		await vi.waitFor(() =>
++			expect(process.stdin.listeners("end").some((listener) => !existingInput.has(listener))).toBe(true),
++		);
++		const listeners = signal ? process.listeners(signal) : process.stdin.listeners("end");
++		const before = signal ? existingSignals : existingInput;
++		const handler = listeners.find((listener) => !before.has(listener));
++		expect(handler).toBeDefined();
++		handler!();
++		await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(expected));
++		expect(disposed).toHaveBeenCalledOnce();
++	});
++
++	test.each([
++		{ code: 0, fromSignal: false },
++		{ code: 1, fromSignal: false },
++		{ code: 0, fromSignal: true },
++		{ code: 1, fromSignal: true },
++	])("interactive quit retains cleanup status $code (signal $fromSignal)", async ({ code, fromSignal }) => {
++		process.exitCode = undefined;
++		const exited = new Error("test exit");
++		const exit = vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exited;
++		});
++		const disposed = vi.fn(async () => {
++			process.exitCode = code;
++		});
++		const instance = {
++			isShuttingDown: false,
++			options: {},
++			runtimeHost: { dispose: disposed },
++			themeController: { disableAutoSync: () => {} },
++			ui: { terminal: { drainInput: async () => {} } },
++			stop: () => {},
++			sessionManager: { isPersisted: () => false },
++		};
++		const prototype = InteractiveMode.prototype as unknown as {
++			shutdown(options?: { fromSignal?: boolean }): Promise<void>;
++		};
++		await expect(prototype.shutdown.call(instance, { fromSignal })).rejects.toBe(exited);
++		expect(exit).toHaveBeenCalledWith(code);
++		expect(disposed).toHaveBeenCalledOnce();
++	});
++});
++
++describe("interactive before-quit hook", () => {
++	function instance(hook: (context: unknown, signal: AbortSignal) => Promise<boolean>) {
++		const order: string[] = [];
++		const context = {};
++		return {
++			order,
++			context,
++			isShuttingDown: false,
++			shutdownRequested: true,
++			options: { beforeInteractiveQuit: hook },
++			session: { extensionRunner: { createCommandContext: () => context } },
++			runtimeHost: {
++				dispose: vi.fn(async () => {
++					order.push("dispose");
++				}),
++			},
++			themeController: { disableAutoSync: () => {} },
++			ui: {
++				terminal: {
++					drainInput: async () => {
++						order.push("drain");
++					},
++				},
++			},
++			stop: vi.fn(() => {
++				order.push("stop");
++			}),
++			showError: vi.fn(),
++			sessionManager: { isPersisted: () => false },
++		};
++	}
++	const shutdown = (
++		InteractiveMode.prototype as unknown as {
++			shutdown(options?: { fromSignal?: boolean }): Promise<void>;
++		}
++	).shutdown;
++
++	test("awaits the hook before terminal or runtime teardown", async () => {
++		const exited = new Error("test exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exited;
++		});
++		const hook = vi.fn(async () => true);
++		const state = instance(hook);
++		hook.mockImplementation(async () => {
++			state.order.push("hook");
++			return true;
++		});
++		await expect(shutdown.call(state)).rejects.toBe(exited);
++		expect(hook).toHaveBeenCalledWith(state.context, expect.any(AbortSignal));
++		expect(state.order).toEqual(["hook", "drain", "stop", "dispose"]);
++	});
++
++	test.each([false, "reject"])("keeps the session alive when the hook returns %s", async (answer) => {
++		const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
++		const state = instance(async () => {
++			if (answer === "reject") throw new Error("test failure");
++			return false;
++		});
++		await shutdown.call(state);
++		expect(state.isShuttingDown).toBe(false);
++		expect(state.shutdownRequested).toBe(false);
++		expect(state.order).toEqual([]);
++		expect(exit).not.toHaveBeenCalled();
++	});
++
++	test("signals bypass the prompt", async () => {
++		const exited = new Error("test exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exited;
++		});
++		const hook = vi.fn(async () => true);
++		const state = instance(hook);
++		await expect(shutdown.call(state, { fromSignal: true })).rejects.toBe(exited);
++		expect(hook).not.toHaveBeenCalled();
++		expect(state.runtimeHost.dispose).toHaveBeenCalledOnce();
++	});
++
++	test("a signal aborts a pending prompt; repeated quit cannot open a second prompt", async () => {
++		const exited = new Error("test exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exited;
++		});
++		let signal: AbortSignal | undefined;
++		const hook = vi.fn((_context: unknown, pending: AbortSignal) => {
++			signal = pending;
++			return new Promise<boolean>((resolve) =>
++				pending.addEventListener("abort", () => resolve(false), { once: true }),
++			);
++		});
++		const state = instance(hook);
++		const pending = shutdown.call(state);
++		await shutdown.call(state);
++		expect(hook).toHaveBeenCalledOnce();
++		await expect(shutdown.call(state, { fromSignal: true })).rejects.toBe(exited);
++		await pending;
++		expect(signal?.aborted).toBe(true);
++		expect(state.runtimeHost.dispose).toHaveBeenCalledOnce();
++		expect(state.isShuttingDown).toBe(true);
++	});
++	test("terminal loss aborts a pending save prompt and cleans up without touching the terminal", async () => {
++		vi.useFakeTimers();
++		const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
++		let signal: AbortSignal | undefined;
++		const hook = vi.fn((_context: unknown, pending: AbortSignal) => {
++			signal = pending;
++			return new Promise<boolean>((resolve) =>
++				pending.addEventListener("abort", () => resolve(false), { once: true }),
++			);
++		});
++		const state = { ...instance(hook), terminalLost: false, recordCrash: vi.fn() };
++		const pending = shutdown.call(state);
++		const lost = (InteractiveMode.prototype as unknown as { handleTerminalLost(error: Error): void })
++			.handleTerminalLost;
++		lost.call(state, Object.assign(new Error("terminal closed"), { code: "EPIPE" }));
++		await pending;
++		await vi.advanceTimersByTimeAsync(0);
++		expect(signal?.aborted).toBe(true);
++		expect(state.runtimeHost.dispose).toHaveBeenCalledOnce();
++		expect(state.order).toEqual(["dispose"]);
++		expect(state.showError).not.toHaveBeenCalled();
++		expect(exit).toHaveBeenCalledWith(129);
++		expect(hook).toHaveBeenCalledOnce();
++	});
++});
+diff --git a/packages/coding-agent/test/managed-tool-paths.test.ts b/packages/coding-agent/test/managed-tool-paths.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ad83f39c2ba2cfd9ec756a2b542812a48e76f76
+--- /dev/null
++++ b/packages/coding-agent/test/managed-tool-paths.test.ts
+@@ -0,0 +1,77 @@
++import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++describe("build-selected managed host tools", () => {
++	let root: string;
++	beforeEach(() => {
++		root = realpathSync(mkdtempSync(join(tmpdir(), "pi-managed-host-tools-")));
++		vi.resetModules();
++		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "agent"));
++		vi.stubEnv("PATH", root);
++		vi.stubEnv("PI_OFFLINE", "1");
++		mkdirSync(join(root, "agent", "bin"), { recursive: true });
++	});
++	afterEach(() => {
++		vi.unstubAllGlobals();
++		vi.unstubAllEnvs();
++		rmSync(root, { recursive: true, force: true });
++	});
++	function executable(path: string) {
++		writeFileSync(path, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
++		return path;
++	}
++	it("uses the selected executable before a conflicting user cache or PATH tool", async () => {
++		const selected = executable(join(root, "selected fd"));
++		executable(join(root, "fd"));
++		executable(join(root, "agent", "bin", "fd"));
++		vi.stubGlobal("PI_SANDBOX_HOST_TOOLS", { fd: selected });
++		const { getToolPath, ensureTool } = await import("../src/utils/tools-manager.ts");
++		expect(getToolPath("fd")).toBe(selected);
++		expect(await ensureTool("fd")).toBe(selected);
++	});
++	it("rejects missing selections without falling back or downloading", async () => {
++		executable(join(root, "agent", "bin", "rg"));
++		vi.stubGlobal("PI_SANDBOX_HOST_TOOLS", { rg: join(root, "missing") });
++		const fetch = vi.fn();
++		vi.stubGlobal("fetch", fetch);
++		const { getToolPath, ensureTool } = await import("../src/utils/tools-manager.ts");
++		expect(() => getToolPath("rg")).toThrow(/Build-selected rg is unavailable/);
++		await expect(ensureTool("rg")).rejects.toThrow(/Build-selected rg is unavailable/);
++		expect(fetch).not.toHaveBeenCalled();
++	});
++	it("rejects directories, non-executable files and escaping relative selections", async () => {
++		const { getToolPath } = await import("../src/utils/tools-manager.ts");
++		for (const selected of [root, executable(join(root, "not-executable"))]) {
++			if (selected !== root) chmodSync(selected, 0o644);
++			vi.stubGlobal("PI_SANDBOX_HOST_TOOLS", { fd: selected });
++			expect(() => getToolPath("fd")).toThrow(/Build-selected fd is unavailable/);
++		}
++		vi.stubGlobal("PI_SANDBOX_HOST_TOOLS", { fd: "../fd" });
++		expect(() => getToolPath("fd")).toThrow(/Invalid build-selected fd path/);
++	});
++	it("preserves ordinary discovery for tools without a build selection", async () => {
++		const cached = executable(join(root, "agent", "bin", "rg"));
++		vi.stubGlobal("PI_SANDBOX_HOST_TOOLS", {});
++		const { getToolPath } = await import("../src/utils/tools-manager.ts");
++		expect(getToolPath("rg")).toBe(cached);
++	});
++	it("resolves a relocated package-relative selection against the compiled executable", async () => {
++		const packageRoot = join(root, "package with spaces");
++		mkdirSync(join(packageRoot, "tools", "bin"), { recursive: true });
++		const selected = executable(join(packageRoot, "tools", "bin", "rg"));
++		executable(join(packageRoot, "pi-sandbox"));
++		const launcher = join(root, "launcher");
++		symlinkSync(join(packageRoot, "pi-sandbox"), launcher);
++		const descriptor = Object.getOwnPropertyDescriptor(process, "execPath")!;
++		try {
++			Object.defineProperty(process, "execPath", { ...descriptor, value: launcher });
++			vi.stubGlobal("PI_SANDBOX_HOST_TOOLS", { rg: "tools/bin/rg" });
++			const { getToolPath } = await import("../src/utils/tools-manager.ts");
++			expect(getToolPath("rg")).toBe(selected);
++		} finally {
++			Object.defineProperty(process, "execPath", descriptor);
++		}
++	});
++});
+diff --git a/packages/coding-agent/test/managed-tools.test.ts b/packages/coding-agent/test/managed-tools.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d05c6d619c9f6371d8e3f26f6276b885b1b7784d
+--- /dev/null
++++ b/packages/coding-agent/test/managed-tools.test.ts
+@@ -0,0 +1,244 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { InMemoryModelsStore } from "@earendil-works/pi-ai";
++import { Type } from "typebox";
++import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
++import { createAgentSessionFromServices, createAgentSessionServices } from "../src/core/agent-session-services.ts";
++import { AuthStorage } from "../src/core/auth-storage.ts";
++import type { ExtensionAPI, ToolDefinition } from "../src/core/extensions/types.ts";
++import { ModelRuntime } from "../src/core/model-runtime.ts";
++import { restoreStdout } from "../src/core/output-guard.ts";
++import type { CreateAgentSessionOptions } from "../src/core/sdk.ts";
++import { SessionManager } from "../src/core/session-manager.ts";
++import { main } from "../src/main.ts";
++
++const disabledTools = ["read", "grep", "find", "ls", "write", "edit", "powershell"];
++const selections = [["powershell"], ["*"], ["+powershell"], ["read", "write", "powershell"]];
++const definition = (name: string): ToolDefinition => ({
++	name,
++	label: name,
++	description: "Managed fixture tool",
++	parameters: Type.Object({}),
++	execute: async () => ({ content: [{ type: "text", text: "managed" }], details: {} }),
++});
++
++describe("managed built-in tool exclusion", () => {
++	let root: string;
++	let agentDir: string;
++	let modelRuntime: ModelRuntime;
++	let api: ExtensionAPI;
++
++	beforeEach(async () => {
++		root = mkdtempSync(join(tmpdir(), "pi-managed-tools-"));
++		agentDir = join(root, "agent");
++		mkdirSync(agentDir);
++		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ setupComplete: true }));
++		modelRuntime = await ModelRuntime.create({
++			credentials: AuthStorage.inMemory(),
++			modelsPath: null,
++			modelsStore: new InMemoryModelsStore(),
++			includeBuiltinCatalog: false,
++			allowModelNetwork: false,
++			refreshOnCreate: false,
++		});
++	});
++
++	afterEach(() => {
++		restoreStdout();
++		vi.restoreAllMocks();
++		vi.unstubAllEnvs();
++		rmSync(root, { recursive: true, force: true });
++	});
++
++	const factory = (pi: ExtensionAPI) => {
++		api = pi;
++		// This models an administrator allowing bash while disabling the other managed tools.
++		// Disabled tools are never registered, so stock definitions must not fill their names.
++		pi.registerTool(definition("bash"));
++	};
++
++	const assertNoStock = () => {
++		expect(api.getAllTools().every((tool) => tool.sourceInfo?.source !== "builtin")).toBe(true);
++		for (const name of disabledTools) expect(api.getAllTools().map((tool) => tool.name)).not.toContain(name);
++	};
++
++	test.each<{
++		label: string;
++		options: Pick<CreateAgentSessionOptions, "tools" | "excludeTools" | "noTools">;
++		expected: string[];
++	}>([
++		{ label: "recorded loadout", options: {}, expected: ["bash", "mcp__docs__enabled"] },
++		{ label: "managed builtin exclusion", options: { noTools: "builtin" }, expected: ["bash"] },
++		{ label: "explicit ceiling", options: { tools: ["mcp__docs__enabled"] }, expected: ["mcp__docs__enabled"] },
++		{ label: "disabled selection", options: { tools: ["powershell"] }, expected: [] },
++		{ label: "wildcard selection", options: { tools: ["*"] }, expected: ["bash", "mcp__docs__enabled"] },
++		{ label: "exclusion", options: { excludeTools: ["mcp__docs__enabled"] }, expected: ["bash"] },
++	])("keeps resume within current policy and $label", async ({ options, expected }) => {
++		const sessionManager = SessionManager.inMemory(root);
++		const recorded = ["bash", ...disabledTools, "mcp__docs__enabled", "mcp__docs__hidden", "mcp__docs__removed"];
++		sessionManager.appendMessage({
++			role: "system",
++			content: "",
++			toolsAdded: recorded.map((name) => ({ name, description: name, parameters: Type.Object({}) })),
++			timestamp: Date.now(),
++		});
++		const services = await createAgentSessionServices({
++			cwd: root,
++			agentDir,
++			modelRuntime,
++			resourceLoaderOptions: {
++				noExtensions: true,
++				noSkills: true,
++				noContextFiles: true,
++				extensionFactories: [
++					(pi) => {
++						factory(pi);
++						pi.registerTool({ ...definition("mcp__docs__enabled"), defaultActive: false });
++						pi.registerTool({ ...definition("mcp__docs__hidden"), exposure: "hidden" });
++					},
++				],
++			},
++		});
++		const { session } = await createAgentSessionFromServices({
++			services,
++			sessionManager,
++			includeBuiltinTools: false,
++			...options,
++		});
++		try {
++			await session.bindExtensions({});
++			expect(session.getActiveToolNames().sort()).toEqual(expected);
++			for (let generation = 0; generation < 2; generation++) {
++				api.registerTool({ ...definition("mcp__other__late"), defaultActive: false });
++				assertNoStock();
++				for (const name of [
++					...disabledTools,
++					...["bash", "mcp__docs__enabled"].filter((name) => !expected.includes(name)),
++					"mcp__docs__hidden",
++					"mcp__docs__removed",
++					...(options.tools?.includes("*") ? [] : ["mcp__other__late"]),
++				]) {
++					expect(session.getActiveToolNames()).not.toContain(name);
++					expect(session.getCallableToolNames()).not.toContain(name);
++				}
++				if (generation === 0) await session.reload();
++			}
++		} finally {
++			session.dispose();
++		}
++	});
++
++	test.each(selections)(
++		"cannot restore stock tools selected with %j through refresh, reload or recreation",
++		async (...tools) => {
++			const create = async () => {
++				const services = await createAgentSessionServices({
++					cwd: root,
++					agentDir,
++					modelRuntime,
++					resourceLoaderOptions: {
++						noExtensions: true,
++						noSkills: true,
++						noContextFiles: true,
++						extensionFactories: [factory],
++					},
++				});
++				return createAgentSessionFromServices({
++					services,
++					sessionManager: SessionManager.inMemory(root),
++					noTools: "builtin",
++					tools,
++					includeBuiltinTools: false,
++				});
++			};
++			for (let generation = 0; generation < 2; generation++) {
++				const { session } = await create();
++				try {
++					await session.bindExtensions({});
++					// The managed startup hook narrows activation before a slow MCP server registers.
++					api.setActiveTools(["bash"]);
++					api.registerTool(definition("mcp__docs__late"));
++					assertNoStock();
++					for (const name of disabledTools) {
++						expect(session.getActiveToolNames()).not.toContain(name);
++						expect(session.getCallableToolNames()).not.toContain(name);
++					}
++					if (tools.includes("*")) {
++						const tool = session.agent.state.tools.find((tool) => tool.name === "bash")!;
++						expect(await tool.execute("managed-call", {})).toMatchObject({ content: [{ text: "managed" }] });
++					}
++					await session.reload();
++					api.registerTool(definition("mcp__docs__after_reload"));
++					assertNoStock();
++				} finally {
++					session.dispose();
++				}
++			}
++		},
++	);
++
++	test.each([undefined, true])(
++		"preserves ordinary stock registration when the option is %s",
++		async (includeBuiltinTools) => {
++			const services = await createAgentSessionServices({
++				cwd: root,
++				agentDir,
++				modelRuntime,
++				resourceLoaderOptions: {
++					noExtensions: true,
++					noSkills: true,
++					noContextFiles: true,
++					extensionFactories: [factory],
++				},
++			});
++			const { session } = await createAgentSessionFromServices({
++				services,
++				sessionManager: SessionManager.inMemory(root),
++				noTools: "builtin",
++				tools: ["*"],
++				includeBuiltinTools,
++			});
++			try {
++				api.registerTool(definition("mcp__docs__late"));
++				expect(session.getAllTools().find((tool) => tool.name === "powershell")?.sourceInfo?.source).toBe(
++					"builtin",
++				);
++				expect(session.getAllTools().find((tool) => tool.name === "read")?.sourceInfo?.source).toBe("builtin");
++			} finally {
++				session.dispose();
++			}
++		},
++	);
++
++	test("forwards the embedding-only switch from main independently of user tool selections", async () => {
++		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
++		vi.stubEnv("PI_OFFLINE", "1");
++		const stopped = new Error("Expected metadata exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw stopped;
++		});
++		vi.spyOn(process.stdout, "write").mockReturnValue(true);
++		await expect(
++			main(
++				[
++					"--help",
++					"--no-builtin-tools",
++					"--tools",
++					"*",
++					"--no-session",
++					"--no-extensions",
++					"--no-skills",
++					"--no-context-files",
++				],
++				{
++					includeBuiltinTools: false,
++					createModelRuntime: async () => modelRuntime,
++					extensionFactories: [factory],
++				},
++			),
++		).rejects.toBe(stopped);
++		api.registerTool(definition("mcp__docs__late"));
++		assertNoStock();
++	});
++});
+diff --git a/packages/coding-agent/test/managed-version.test.ts b/packages/coding-agent/test/managed-version.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7b2baeba2d52a48b1d65dc6b380b24a23bcb968
+--- /dev/null
++++ b/packages/coding-agent/test/managed-version.test.ts
+@@ -0,0 +1,33 @@
++import { mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterEach, beforeEach, expect, test, vi } from "vitest";
++import { VERSION } from "../src/config.ts";
++import { restoreStdout } from "../src/core/output-guard.ts";
++import { main } from "../src/main.ts";
++
++let agentDir: string;
++beforeEach(() => {
++	agentDir = mkdtempSync(join(tmpdir(), "pi-managed-version-"));
++	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
++	vi.stubEnv("PI_OFFLINE", "1");
++});
++afterEach(() => {
++	restoreStdout();
++	vi.restoreAllMocks();
++	vi.unstubAllEnvs();
++	rmSync(agentDir, { recursive: true, force: true });
++});
++test.each([undefined, "1.8.0+ps.0.14.0", "1.8.0+ps.0.14.0.dev.g1234567"])(
++	"version output accepts a presentation override: %s",
++	async (displayVersion) => {
++		const log = vi.spyOn(console, "log").mockImplementation(() => {});
++		const exit = new Error("version exit");
++		vi.spyOn(process, "exit").mockImplementation(() => {
++			throw exit;
++		});
++		await expect(main(["--version"], displayVersion === undefined ? {} : { displayVersion })).rejects.toBe(exit);
++		expect(log).toHaveBeenCalledExactlyOnceWith(displayVersion ?? VERSION);
++		expect(VERSION).toBe("1.8.0");
++	},
++);
+diff --git a/packages/coding-agent/test/print-mode.test.ts b/packages/coding-agent/test/print-mode.test.ts
+index 67ff1a9c778b928f4cea486c5ec7ef8895f698b3..becd9cabca1f82b660fa352e1edfc30fe3af6611 100644
+--- a/packages/coding-agent/test/print-mode.test.ts
++++ b/packages/coding-agent/test/print-mode.test.ts
+@@ -6,6 +6,7 @@ import { runPrintMode } from "../src/modes/print-mode.ts";
+ type EmitEvent = SessionShutdownEvent;
+ 
+ type FakeExtensionRunner = {
++	getCommand: (name: string) => unknown;
+ 	hasHandlers: (eventType: string) => boolean;
+ 	emit: ReturnType<typeof vi.fn<(event: EmitEvent) => Promise<void>>>;
+ };
+@@ -57,6 +58,7 @@ function createAssistantMessage(options?: {
+ 
+ function createRuntimeHost(assistantMessage: AssistantMessage): FakeRuntimeHost {
+ 	const extensionRunner: FakeExtensionRunner = {
++		getCommand: (name) => (name === "sandbox" ? {} : undefined),
+ 		hasHandlers: (eventType: string) => eventType === "session_shutdown",
+ 		emit: vi.fn(async () => {}),
+ 	};
+@@ -225,3 +227,38 @@ describe("runPrintMode", () => {
+ 		}
+ 	});
+ });
++
++describe("print external input checkpoint", () => {
++	it("checks every model message, preserves images and bypasses registered commands", async () => {
++		const host = createRuntimeHost(createAssistantMessage());
++		const checkpoint = vi.fn(async () => {});
++		const images: ImageContent[] = [{ type: "image", mimeType: "image/png", data: "aGVsbG8=" }];
++		expect(
++			await runPrintMode(host as unknown as Parameters<typeof runPrintMode>[0], {
++				mode: "json",
++				initialMessage: "initial",
++				initialImages: images,
++				messages: ["/sandbox", "next"],
++				beforeExternalMessage: checkpoint,
++			}),
++		).toBe(0);
++		expect(checkpoint).toHaveBeenCalledTimes(2);
++		expect(host.session.prompt).toHaveBeenNthCalledWith(1, "initial", { images });
++		expect(host.session.prompt).toHaveBeenNthCalledWith(2, "/sandbox");
++	});
++	it("returns failure without accepting a prompt when the checkpoint rejects", async () => {
++		const host = createRuntimeHost(createAssistantMessage());
++		vi.spyOn(console, "error").mockImplementation(() => {});
++		expect(
++			await runPrintMode(host as unknown as Parameters<typeof runPrintMode>[0], {
++				mode: "text",
++				initialMessage: "rejected",
++				beforeExternalMessage: async () => {
++					throw new Error("audit unavailable");
++				},
++			}),
++		).toBe(1);
++		expect(host.session.prompt).not.toHaveBeenCalled();
++		expect(host.dispose).toHaveBeenCalledOnce();
++	});
++});
+diff --git a/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts b/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts
+index fb9ff1888fdf5bb83771d8dc1e66f3e85934bdd0..b41e2ee87853c61d526ce47c7cdf88dc95a48dd5 100644
+--- a/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts
++++ b/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts
+@@ -167,7 +167,9 @@ async function createRuntimeHost(options: {
+ 	};
+ }
+ 
+-async function startRpcMode(options: Parameters<typeof createRuntimeHost>[0]): Promise<{
++async function startRpcMode(
++	options: Parameters<typeof createRuntimeHost>[0] & { beforeExternalMessage?: () => Promise<void> },
++): Promise<{
+ 	lineHandler: (line: string) => void;
+ 	runtimeHost: AgentSessionRuntime;
+ 	cleanup: () => Promise<void>;
+@@ -175,11 +177,26 @@ async function startRpcMode(options: Parameters<typeof createRuntimeHost>[0]): P
+ 	rpcIo.outputLines = [];
+ 	rpcIo.lineHandler = undefined;
+ 
++	const previousSignals = new Map(
++		(["SIGTERM", "SIGHUP"] as const).map((event) => [event, new Set(process.listeners(event))]),
++	);
++	const previousEnd = new Set(process.stdin.listeners("end"));
+ 	const { runtimeHost, cleanup } = await createRuntimeHost(options);
+-	void runRpcMode(runtimeHost);
++	void runRpcMode(runtimeHost, { beforeExternalMessage: options.beforeExternalMessage });
+ 	await vi.waitFor(() => expect(rpcIo.lineHandler).toBeDefined());
+ 
+-	return { lineHandler: rpcIo.lineHandler!, runtimeHost, cleanup };
++	return {
++		lineHandler: rpcIo.lineHandler!,
++		runtimeHost,
++		cleanup: async () => {
++			await cleanup();
++			for (const [event, previous] of previousSignals)
++				for (const listener of process.listeners(event))
++					if (!previous.has(listener)) process.removeListener(event, listener);
++			for (const listener of process.stdin.listeners("end"))
++				if (!previousEnd.has(listener)) process.stdin.removeListener("end", listener as () => void);
++		},
++	};
+ }
+ 
+ describe("RPC prompt response semantics", () => {
+@@ -667,3 +684,59 @@ describe("RPC shutdown triggers", () => {
+ 		}
+ 	});
+ });
++
++describe("RPC external input checkpoint", () => {
++	it.each(["prompt", "steer", "follow_up"])(
++		"rejects %s through the normal response and permits a later retry",
++		async (type) => {
++			const checkpoint = vi.fn().mockRejectedValueOnce(new Error("audit unavailable")).mockResolvedValue(undefined);
++			const { lineHandler, cleanup } = await startRpcMode({
++				withAuth: true,
++				responseDelayMs: 0,
++				beforeExternalMessage: checkpoint,
++			});
++			try {
++				lineHandler(JSON.stringify({ id: "rejected", type, message: "hello" }));
++				await vi.waitFor(() =>
++					expect(parseOutputLines(rpcIo.outputLines)).toContainEqual(
++						expect.objectContaining({ id: "rejected", success: false, error: "audit unavailable" }),
++					),
++				);
++				expect(parseOutputLines(rpcIo.outputLines).some((event) => event.type === "agent_start")).toBe(false);
++				lineHandler(JSON.stringify({ id: "retry", type, message: "hello" }));
++				await vi.waitFor(() => expect(checkpoint).toHaveBeenCalledTimes(2));
++			} finally {
++				await cleanup();
++			}
++		},
++	);
++	it.each(["prompt", "steer", "follow_up"])(
++		"preserves native %s registered-command behavior without checkpointing",
++		async (type) => {
++			const command = vi.fn(async () => {});
++			const checkpoint = vi.fn().mockRejectedValue(new Error("audit unavailable"));
++			const { lineHandler, cleanup } = await startRpcMode({
++				withAuth: true,
++				responseDelayMs: 0,
++				beforeExternalMessage: checkpoint,
++				extensionsResult: await createTestExtensionsResult([
++					(pi) => {
++						pi.registerCommand("sandbox", { description: "diagnostic", handler: command });
++					},
++				]),
++			});
++			try {
++				lineHandler(JSON.stringify({ id: "command", type, message: "/sandbox" }));
++				await vi.waitFor(() =>
++					expect(parseOutputLines(rpcIo.outputLines)).toContainEqual(
++						expect.objectContaining({ id: "command", success: type === "prompt" }),
++					),
++				);
++				expect(checkpoint).not.toHaveBeenCalled();
++				expect(command).toHaveBeenCalledTimes(type === "prompt" ? 1 : 0);
++			} finally {
++				await cleanup();
++			}
++		},
++	);
++});
+diff --git a/packages/coding-agent/test/settings-manager.test.ts b/packages/coding-agent/test/settings-manager.test.ts
+index fa25f7837eb332d72b18b22ede6a400a63e9f8f6..4110074d57ed314c21d4cb9c2a77b53576849e98 100644
+--- a/packages/coding-agent/test/settings-manager.test.ts
++++ b/packages/coding-agent/test/settings-manager.test.ts
+@@ -473,6 +473,23 @@ describe("SettingsManager", () => {
+ 	});
+ 
+ 	describe("cacheWarming", () => {
++		it("retains an embedding default across reload without persisting or overriding user settings", async () => {
++			writeFileSync(join(projectDir, ".pi", "settings.json"), JSON.stringify({ cacheWarming: "idle" }));
++			const manager = SettingsManager.create(projectDir, agentDir);
++			manager.setCacheWarmingDefault("streaming");
++			expect(manager.getCacheWarmingMode()).toBe("streaming");
++			await manager.reload();
++			expect(manager.getCacheWarmingMode()).toBe("streaming");
++			expect(SettingsManager.create(projectDir, agentDir).getCacheWarmingMode()).toBe("idle");
++			for (const mode of ["off", "idle"] as const) {
++				manager.setCacheWarmingMode(mode);
++				await manager.flush();
++				await manager.reload();
++				expect(manager.getCacheWarmingMode()).toBe(mode);
++				expect(SettingsManager.create(projectDir, agentDir).getCacheWarmingMode()).toBe(mode);
++			}
++		});
++
+ 		it("defaults to idle and ignores project settings", () => {
+ 			expect(SettingsManager.create(projectDir, agentDir).getCacheWarmingMode()).toBe("idle");
+ 
+diff --git a/packages/coding-agent/test/settings-selector.test.ts b/packages/coding-agent/test/settings-selector.test.ts
+index ff2280715da5a44160cc7dfdd87a2d13b229d6f0..93dda8f18dd93f070717df210e4179316223bf00 100644
+--- a/packages/coding-agent/test/settings-selector.test.ts
++++ b/packages/coding-agent/test/settings-selector.test.ts
+@@ -64,10 +64,11 @@ describe("SettingsSelectorComponent", () => {
+ 		expect(onWheelScrollLinesChange.mock.calls.flat()).toEqual([10, "auto", 1]);
+ 	});
+ 
+-	it("cycles through share destinations", () => {
+-		const onSessionShareDestinationChange = vi.fn();
++	it.each(["auto", "gist", "radius"])("omits sharing controls despite a saved %s destination", (destination) => {
+ 		const config = {
+-			sessionShareDestination: "auto",
++			// A stored ordinary-Pi preference cannot restore disabled sharing controls.
++			sessionShareDestination: destination,
++			transport: "sse",
+ 			warnings: {},
+ 			defaultModel: "not set",
+ 			availableDefaultModels: [],
+@@ -75,15 +76,15 @@ describe("SettingsSelectorComponent", () => {
+ 			modelThinkingLevels: {},
+ 			availableThemes: [],
+ 		} as unknown as SettingsConfig;
+-		const callbacks = {
+-			onSessionShareDestinationChange,
+-		} as unknown as SettingsCallbacks;
++		const callbacks = {} as SettingsCallbacks;
++		const positive = new SettingsSelectorComponent(config, callbacks).getSettingsList();
++		for (const character of "Transport") positive.handleInput(character);
++		expect(stripAnsi(positive.render(120).join("\n"))).toContain("sse");
+ 		const list = new SettingsSelectorComponent(config, callbacks).getSettingsList();
+-		list.selectItem("share-destination");
+-
+-		for (let i = 0; i < 3; i++) list.handleInput("\r");
+-
+-		expect(onSessionShareDestinationChange.mock.calls.flat()).toEqual(["gist", "radius", "auto"]);
++		for (const character of "Session share destination") list.handleInput(character);
++		const rendered = stripAnsi(list.render(120).join("\n"));
++		expect(rendered).toContain("No matching settings");
++		expect(rendered).not.toContain("Where to upload sessions");
+ 	});
+ 
+ 	it("toggles individual notices in the notices submenu", () => {
+diff --git a/packages/coding-agent/test/suite/regressions/5080-signal-shutdown-extension-cleanup.test.ts b/packages/coding-agent/test/suite/regressions/5080-signal-shutdown-extension-cleanup.test.ts
+index 6120121241dce263a64804504f025b6431ae1682..35cc5cf0b358f6fc74e57a75e3688c14c911301e 100644
+--- a/packages/coding-agent/test/suite/regressions/5080-signal-shutdown-extension-cleanup.test.ts
++++ b/packages/coding-agent/test/suite/regressions/5080-signal-shutdown-extension-cleanup.test.ts
+@@ -17,6 +17,7 @@ import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode
+ // the final TUI frame.
+ 
+ type ShutdownThis = {
++	options: Record<string, never>;
+ 	isShuttingDown: boolean;
+ 	unregisterSignalHandlers: () => void;
+ 	runtimeHost: { dispose: () => Promise<void> };
+@@ -74,6 +75,7 @@ function restoreStdoutIsTTY(): void {
+ 
+ function createContext(order: string[], sessionManager = createSessionManager()): ShutdownThis {
+ 	return {
++		options: {},
+ 		isShuttingDown: false,
+ 		unregisterSignalHandlers: vi.fn(),
+ 		runtimeHost: {

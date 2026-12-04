@@ -7,12 +7,15 @@ factory lets a managed application own execution, authorization and auditing.
 
 Build this package with `npm run build:extensions` at the repository root. Install
 the packed `@kcosr/pi-subagents-extension` artifact with Pi's package installer or
-load its `dist/index.js` with `pi -e /path/to/dist/index.js`. Pi 1.5.0 is required;
+load its `dist/index.js` with `pi -e /path/to/dist/index.js`. Pi 1.8.0 is required;
 the artifact has no sibling-checkout or managed-application dependency. Node.js
 24 or newer and Bun are supported runtimes.
 
 The tools are `spawn_agent`, `steer_agent`, `cancel_agent`, `resume_agent` and
-`inspect_agent`. Results arrive automatically; inspection is not a polling loop.
+`inspect_agent`. Results arrive automatically. Continue independent work when
+available; otherwise end the turn. Do not sleep or repeatedly inspect status while
+waiting for completion. This guidance does not change the optional
+`waitForChildren` policy described below.
 Children share files and process resources but keep independent conversations.
 They receive repository context, but not the parent's conversation, personal
 prompt files, skills or prompt templates. Pass the relevant task context explicitly.

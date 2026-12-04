@@ -1,5 +1,11 @@
 # Managed configuration and audit service
 
+Pi `1.8.0` clients require model-schema marker `pi-1.8.0` for bootstrap and policy
+inspection. Upgrade service-configured clients and the service together; old
+markers are rejected. The policy, rule, service API and audit-record versions
+remain 16, 12, 1 and 7 respectively. Administrative OpenRouter image entries also
+require the [Pi 1.8.0 API-name migration](models.md#pi-180-catalog-migration).
+
 ## Configuration profiles
 
 Distribution schema 4 fixes one configuration source per platform at build time.

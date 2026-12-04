@@ -127,6 +127,17 @@ try {
   console.log("Pi contract accepts the actual patched declarations");
 
   const cases = [
+    ...[
+      "parseAgentDir",
+      "defaultCacheWarmingMode",
+      "resumeCommandPrefix",
+      "mapResumeFlags",
+      "allowAuthMcpConfiguration",
+    ].map((field) => [
+      `missing embedding ${field}`,
+      "main.d.ts",
+      removeMember("MainOptions", field),
+    ]),
     [
       "missing bounded credential storage",
       "core/auth-storage.d.ts",

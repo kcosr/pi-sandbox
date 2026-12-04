@@ -1,8 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import { applyManagedEnvironment, sanitizeManagedEnvironment } from "./environment.js";
+import {
+  applyManagedEnvironment,
+  captureManagedHostEnvironment,
+  sanitizeManagedEnvironment,
+} from "./environment.js";
 
 describe("managed environment", () => {
+  it("keeps the resume token in the parent while capturing child inheritance before Pi overrides", () => {
+    const parent = { OSC7577_TOKEN: "terminal-owner", KEEP: "ambient" };
+    const child = captureManagedHostEnvironment(parent);
+    const lease = applyManagedEnvironment(
+      { KEEP: "configured", MODEL_KEY: "explicit-auth" },
+      parent,
+    );
+    expect(parent).toEqual({
+      OSC7577_TOKEN: "terminal-owner",
+      KEEP: "configured",
+      MODEL_KEY: "explicit-auth",
+    });
+    expect(child).toEqual({ KEEP: "ambient" });
+    expect(Object.isFrozen(child)).toBe(true);
+    lease.restore();
+    expect(parent).toEqual({ OSC7577_TOKEN: "terminal-owner", KEEP: "ambient" });
+  });
+
   it("removes injection channels while preserving Pi's user home override", () => {
     const environment: NodeJS.ProcessEnv = {
       HOME: "/home/alice",

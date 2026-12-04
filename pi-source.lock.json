@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
-  "tag": "v1.5.0",
-  "commit": "f9a26365568127461c47a07a37dcb42c140a3ac5",
-  "sourceArchive": "https://github.com/earendil-works/pi/releases/download/v1.5.0/pi-1.5.0-source.tar.gz",
-  "sourceArchiveSha256": "577ace662a466326d1a4b41f813579aeb5957679e796c577bae65820faea5d9a"
+  "version": "1.8.0",
+  "tag": "v1.8.0",
+  "commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+  "sourceArchive": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-1.8.0-source.tar.gz",
+  "sourceArchiveSha256": "ab0e8903c835ef4631e341049cefb4fd713cd1aaf6a5a3bb783a4b0d7f637d6e"
 }

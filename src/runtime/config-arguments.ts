@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
+import { homedir } from "node:os";
 
 import { buildLayout, type CompiledLayout } from "../build-layout/index.js";
 import { managedArguments, validateManagedArguments } from "./arguments.js";
@@ -8,6 +9,7 @@ export interface SandboxArguments {
   readonly piArgs: string[];
   readonly workspaceMode?: string;
   readonly listWorkspaceModes?: true;
+  readonly agentDir?: string;
 }
 
 const MODE_INCOMPATIBLE_ARGUMENTS = new Set([
@@ -80,10 +82,35 @@ export function parseSandboxArguments(
     if (workspaceMode !== undefined && MODE_INCOMPATIBLE_ARGUMENTS.has(argument))
       throw new Error(`--workspace-mode cannot be combined with ${argument}`);
   }
-  validateManagedArguments(piArgs);
+  let agentDir: string | undefined;
+  const retainedArguments: string[] = [];
+  let consumed = 0;
+  for (const [argument, value] of managedArguments(piArgs)) {
+    consumed += value === undefined ? 1 : 2;
+    if (argument.startsWith("--agent-dir="))
+      throw new Error("--agent-dir requires a separate directory argument");
+    if (argument === "--agent-dir") {
+      if (value === undefined || value.length === 0 || value.includes("\0"))
+        throw new Error("--agent-dir requires a directory");
+      const expanded =
+        value === "~"
+          ? homedir()
+          : value.startsWith("~/")
+            ? `${homedir()}${value.slice(1)}`
+            : value;
+      agentDir = resolve(cwd ?? process.cwd(), expanded);
+    } else {
+      retainedArguments.push(argument);
+      if (value !== undefined) retainedArguments.push(value);
+    }
+  }
+  retainedArguments.push(...piArgs.slice(consumed));
+  // The state selector can precede a subcommand, just as in Pi's main entry point.
+  validateManagedArguments(retainedArguments);
   return {
     ...(configPath === undefined ? {} : { configPath }),
-    piArgs,
+    piArgs: retainedArguments,
+    ...(agentDir === undefined ? {} : { agentDir }),
     ...(workspaceMode === undefined ? {} : { workspaceMode }),
     ...(listWorkspaceModes === undefined ? {} : { listWorkspaceModes }),
   };

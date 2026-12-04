@@ -2,7 +2,8 @@ import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Credential } from "@earendil-works/pi-ai";
+import type { Credential, Provider } from "@earendil-works/pi-ai";
+import { validatePersonalCredential } from "./model-auth.js";
 import { ManagedCredentialStore, MAXIMUM_PERSONAL_CREDENTIAL_BYTES } from "./model-auth-store.js";
 
 describe("bounded raw credential store", () => {
@@ -48,6 +49,48 @@ describe("bounded raw credential store", () => {
       new ManagedCredentialStore(directory, ["personal"], validate).read("personal"),
     ).rejects.toThrow(/bounds/);
   });
+  it.each([false, true])(
+    "persists Pi 1.8 Copilot login and refresh metadata (existing credential %s)",
+    async (existing) => {
+      const provider = { id: "github-copilot", auth: { oauth: {} } } as Provider;
+      const old: Credential = {
+        type: "oauth",
+        access: "old",
+        refresh: "refresh",
+        expires: 1,
+        availableModelIds: ["chat"],
+      };
+      await writeFile(path, JSON.stringify(existing ? { "github-copilot": old } : {}));
+      const store = new ManagedCredentialStore(
+        path,
+        [provider.id],
+        (_id, value) => validatePersonalCredential(provider, value, {}, false),
+        false,
+        () => ({
+          async withLockAsync(callback) {
+            const result = await callback(await readFile(path, "utf8"));
+            if (result.next !== undefined) await writeFile(path, result.next);
+            return result.result;
+          },
+        }),
+      );
+      const next: Credential = {
+        ...old,
+        access: "new",
+        expires: 100,
+        availableClassifierModelIds: ["classifier"],
+      };
+      await expect(
+        store.modify(provider.id, (current) => {
+          expect(current).toEqual(existing ? old : undefined);
+          return Promise.resolve(next);
+        }),
+      ).resolves.toEqual(next);
+      await expect(store.read(provider.id)).resolves.toEqual(next);
+      await expect(store.list()).resolves.toEqual([{ providerId: provider.id, type: "oauth" }]);
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ [provider.id]: next });
+    },
+  );
   it("read-only and unadmitted writes reject before backend creation", async () => {
     const backend = vi.fn();
     const store = new ManagedCredentialStore(path, ["personal"], validate, true, backend);

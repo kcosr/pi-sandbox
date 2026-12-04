@@ -20,6 +20,16 @@ The public local distribution includes one unauthenticated localhost model as a
 schema example. Administrators replace it with their deployment's catalog.
 User-owned additions or merges into an administrator catalog are not supported.
 
+## Pi 1.8.0 catalog migration
+
+For image models that used Pi 1.5.0's `"api": "openrouter-images"` chat-completions
+image endpoint, rename that value to `"openrouter-chat-images"`. Pi 1.8.0 reuses
+`"openrouter-images"` for the separate `POST <baseUrl>/images` endpoint. Update
+both provider defaults and model-specific API fields as applicable. This is
+required for local `models_file` catalogs and catalogs distributed by the service;
+managed object catalogs are not migrated automatically. Catalogs without these
+image entries need no API rename. Provider admission remains administrator-owned.
+
 ## Provider example
 
 ```toml
@@ -83,7 +93,7 @@ available. Diagnostics identify the provider/model and missing variable name,
 without exposing values.
 
 By default, authentication uses only the administrative snapshot. The launcher
-rejects `--api-key`; SDK/runtime key and authentication-environment overrides are
+rejects request-level `--api-key` overrides; SDK/runtime key and authentication-environment overrides are
 also rejected. Native SDK defaults cannot introduce shell keys, arbitrary profiles,
 ADC discovery or metadata credentials. Configured unauthenticated/proxy modes
 remain supported. Pi-scoped values stay out of sandbox commands and managed
@@ -114,6 +124,13 @@ and native `auth` commands honor that admission. Native provider methods remain
 available where their configured endpoint and routing are compatible. Authored
 `oauth: "radius"` also requires admission rather than being silently ignored.
 
+Native `pi-sandbox auth login PROVIDER` and `auth logout PROVIDER` use the same
+authoritative runtime as `/login` and `/logout`. Login's bare `--api-key` selects
+the interactive API-key credential method; it does not accept a key value, and
+`--api-key=VALUE` remains rejected. `--no-browser` retains the native manual-login
+flow. Native auth CLI login cannot create MCP connections. Credential commands await
+pending token writes before returning.
+
 An admitted stored personal credential wins over the administrative credential.
 Absence falls back to the configured administrative source; invalid credentials
 or refresh/authentication failures do not. Personal records cannot add providers,
@@ -131,6 +148,14 @@ Read-only `auth check --no-refresh` does not mutate or refresh credentials.
 `auth print-api-key --model ...` also discovers administrative providers without
 requiring a personal store entry. Explicit credential-printing commands reveal
 the selected credential to their caller by design.
+
+## Prompt cache warming
+
+Managed root sessions default to Pi's `streaming` cache-warming mode. A user's
+explicit global `cacheWarming` setting may select `idle` or `off`; project settings
+cannot change it. Idle warming can make provider requests between turns and incur
+usage. Managed child sessions keep warming disabled. The upgrade does not adopt
+upstream's idle default for existing managed users.
 
 ## Cloud provider sources
 

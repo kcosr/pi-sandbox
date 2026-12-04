@@ -15,7 +15,9 @@ conditional tool guidance through `[extension_guidance]`; see
 
 The managed service uses API 1, policy schema 16, rule version 12 and audit
 record schema 7. Clients select either service bootstrap or local files at build
-time; auditing uses the same service protocol in both profiles.
+time; auditing uses the same service protocol in both profiles. When upgrading
+to Pi 1.8.0, review the [administrative catalog migration](models.md#pi-180-catalog-migration)
+for OpenRouter image entries in either configuration profile.
 
 ## Requirements
 
@@ -200,13 +202,21 @@ the compiled endpoint. See [configuration modes](configuration.md).
 
 ## Building a release
 
-The product version is independent of the pinned Pi version. A clean build at
+The product version is independent of the pinned Pi version. Current development
+pins Pi `1.8.0`. A clean build at the earlier
 product tag `v0.14.0` displays `1.5.0+ps.0.14.0` in `pi-sandbox --version` and
 the TUI header. Untagged builds include a development suffix and Git revision;
 modified builds also include `.dirty`. Source execution and application builds
 without Git metadata use `.dev.source`; `npm run build:application` supports
 that case. The full release builder requires a Git checkout for source
-provenance. Product version `0.14.0` pins Pi's internal version to `1.5.0`.
+provenance. The existing `v0.14.0` tag retains its original Pi `1.5.0` pin.
+
+For the Pi `1.8.0` upgrade, rebuild and upgrade service-configured clients and
+their configuration/audit service together. Bootstrap and mode listing require
+the exact model-schema marker `pi-1.8.0`; older clients or services fail the
+compatibility check. Main policy schema 16, service rules 12, service API 1 and
+audit record schema 7 are unchanged. Local configurations retain their existing
+TOML structure and administrative model source.
 
 GitHub releases publish source and release notes without uploaded binaries.
 The following commands build deployment archives locally. See
@@ -230,7 +240,7 @@ Use `verify:release` with the same arguments when qualification is wanted: it
 runs the full repository suites, patched-Pi API/integration/theme tests and
 packaged-runtime smoke checks as well as the same build/package/integrity path.
 There is no test-skipping flag and no need to edit source to package a build.
-For example, `--pi-source-archive /path/to/pi-1.5.0-source.tar.gz` supplies the
+For example, `--pi-source-archive /path/to/pi-1.8.0-source.tar.gz` supplies the
 same checksum-verified source to either command.
 
 One strict TOML distribution manifest selects all extension manifests and the
@@ -423,7 +433,7 @@ not compile a Bun runtime.
 
 The build produces a native archive for its current Linux or macOS architecture.
 It downloads, or accepts a locally supplied copy of, the official Pi
-1.5.0 source archive pinned in `pi-source.lock.json`. It verifies the recorded
+1.8.0 source archive pinned in `pi-source.lock.json`. It verifies the recorded
 SHA-256 digest, extracts the source into temporary or ignored build storage,
 applies the small patch series in `patches/pi`, compiles Pi plus the separate Pi
 Sandbox extension and selected modules into the Bun application, and
@@ -556,10 +566,21 @@ typically:
 ~/.pi/agent/
 ```
 
-`PI_CODING_AGENT_DIR` may select another user-state directory. It affects
+`PI_CODING_AGENT_DIR` or `--agent-dir DIR` may select another user-state directory;
+the CLI option takes precedence. It affects
 credentials, sessions, settings, skills, themes, logs, and caches. It does not
 change `/etc/pi-sandbox/config.toml`, the resolved `models_file`, extension
 loading, or tool implementations.
+
+The printed resume command retains the executable, an admitted local `--config`
+override, selected workspace mode, and user-state/session selectors. When pasting
+it, re-add any ordinary Pi restriction flags and optional-extension overrides,
+such as `--tools`, `--no-mcp` or `--disable-extension`.
+
+Compatible terminals using Pi's program-resume protocol also receive those
+restriction flags and optional-extension overrides automatically. A resumed
+process resolves current administrative policy again; it does not restore expired
+grants.
 
 Default session files are grouped by workspace under `<agent-dir>/sessions/`.
 Configured custom session directories use a flat layout. Enabled retention
@@ -733,7 +754,7 @@ when using dependency scanners.
 The release build creates `kcosr-pi-sandbox-extension-0.10.0.tgz`,
 `kcosr-pi-git-extension-0.3.0.tgz` and `kcosr-pi-subagents-extension-0.2.0.tgz`,
 each with a SHA256 sidecar. They are independent
-standard extensions for ordinary Pi 1.5.0. Sandbox includes its runtime and
+standard extensions for ordinary Pi 1.8.0. Sandbox includes its runtime and
 Bubblewrap worker; Git includes its bounded host runner; subagents use public SDK
 sessions. None needs a permissions package, another extension package or an
 adjacent source checkout. See [sandbox configuration and usage](../packages/sandbox-extension/README.md),

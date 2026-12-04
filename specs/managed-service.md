@@ -552,7 +552,7 @@ correlation, not idempotency. All object shapes reject unknown and duplicate key
 
 | Operation        | Additional request fields                                                                                            | Exact successful `result` fields                                                         |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `bootstrap`      | `policy_schema: 16`, `model_schema: "pi-1.5.0"`, `client: { platform, architecture, application_version, build_id }` | `policy`, `overrides`, `environment`, `models`, `policy_revision`                        |
+| `bootstrap`      | `policy_schema: 16`, `model_schema: "pi-1.8.0"`, `client: { platform, architecture, application_version, build_id }` | `policy`, `overrides`, `environment`, `models`, `policy_revision`                        |
 | `policy_inspect` | Same compatibility and client fields as `bootstrap`                                                                  | `policy`, `workspace_overrides`                                                          |
 | `audit_open`     | `client_instance_id`, `audit_generation`, `pi_session_id`, `cwd`, `policy_origin`                                    | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`                 |
 | `audit_check`    | `audit_session_id`, `service_epoch`                                                                                  | `audit_session_id`, `service_epoch`, `audit_generation`                                  |
@@ -1616,7 +1616,7 @@ audit credential are deployment-private under the same rule as service builds.
 ### Compatibility and rollout
 
 A bootstrap/inspection client declares exact service API, wire-policy and model-schema tags:
-API 1, policy schema 16 and model schema `pi-1.5.0` for this baseline, plus platform.
+API 1, policy schema 16 and model schema `pi-1.8.0` for this baseline, plus platform.
 The service accepts only its compiled supported tuple and listener platform; the
 client likewise accepts only that tuple. Version/build strings otherwise provide
 diagnostics, not arbitrary minimum-version policy or proof of executable identity.

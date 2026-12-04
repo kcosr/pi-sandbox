@@ -50,7 +50,7 @@ export async function installExtensionArtifacts(
     execFileSync("tar", ["-xzf", archive, "--strip-components=1", "-C", directory]);
     const metadata = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
     assert.deepEqual(metadata.dependencies ?? {}, {}, "Extensions must install independently");
-    assert.equal(metadata.peerDependencies["@earendil-works/pi-coding-agent"], "1.5.0");
+    assert.equal(metadata.peerDependencies["@earendil-works/pi-coding-agent"], "1.8.0");
     for (const peer of Object.keys(metadata.peerDependencies)) {
       if (linkedPeers.has(peer)) continue;
       assert(
@@ -157,7 +157,7 @@ export async function installExtensionArtifacts(
     }
     assert.equal(provenance.name, metadata.name);
     assert.equal(provenance.version, metadata.version);
-    assert.equal(provenance.piVersion, "1.5.0");
+    assert.equal(provenance.piVersion, "1.8.0");
     assert.equal(
       provenance.sourceCommit,
       execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),

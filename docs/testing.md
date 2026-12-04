@@ -4,7 +4,7 @@
 
 Shared package unit tests run with `npm run test:unit`. `npm run test:extension`
 builds and inspects all three extension tarballs, checks their emitted JS/declaration imports,
-and starts stock Pi 1.5.0 against independently extracted artifacts. Sandbox is
+and starts stock Pi 1.8.0 against independently extracted artifacts. Sandbox is
 installed without Git or permissions; Git is installed alone and with sandbox.
 Subagents are installed independently of both other extensions.
 No workspace package links are admitted. Provenance includes Git's bundled runner.
@@ -115,7 +115,7 @@ env -u NODE_ENV npm run verify:release
 To use a previously downloaded pinned Pi source archive, pass it through:
 
 ```sh
-env -u NODE_ENV npm run verify:release -- --pi-source-archive /path/to/pi-1.5.0-source.tar.gz
+env -u NODE_ENV npm run verify:release -- --pi-source-archive /path/to/pi-1.8.0-source.tar.gz
 ```
 
 The verifier runs formatting, lint, type checking, Rust service checks, unit,
@@ -552,7 +552,7 @@ the absence of runtime extension loading, bundled Bubblewrap input digest,
 architecture, version, required options, license packaging, installer mode, and
 release-manifest consistency.
 They verify the `pi-source.lock.json` source-archive checksum, apply
-the patch series to a clean temporary Pi 1.5.0 tree, check production adapter types
+the patch series to a clean temporary Pi 1.8.0 tree, check production adapter types
 against the resulting declarations, and run relevant upstream Pi tests. The contract
 check verifies option keys and callback compatibility, including nested settings;
 negative controls remove or alter declarations in disposable copies to prove it
@@ -562,11 +562,23 @@ nested cleanup, worker-capacity recovery only after actual exit, resumed tool
 selection, ambiguous configured model IDs, raw read-range arguments, and disabled
 sharing for every destination. Real Node/Bun worker fixtures observe process exit
 from their parent because Bun may omit the child's exit callback.
-Pi 1.5 coverage adds incremental streamed arguments, tool rendering, dialog
+Retained coverage includes incremental streamed arguments, tool rendering, dialog
 stacking, login URL hardening, summary reasoning/authentication and session-file
 failure handling. Managed MCP tests check normalized argument snapshots through
 approval and dispatch, formats, references and nullable values. Managed worker
 tests reject ambient capacity overrides while retaining actual-exit accounting.
+Pi 1.8 controls additionally cover injected native login/logout, admission before
+credential effects, suppressed MCP configuration from auth CLI login and pending token-write
+completion; both OpenRouter image JSON APIs retain captured auth and headers.
+Managed argument tests distinguish login's bare API-key selector from forbidden
+request-key overrides. State-directory and resume tests preserve policy sources,
+workspace selection and native restrictions, and cache-default tests retain
+streaming mode while honoring explicit global preferences.
+Stateless MCP tests prove one-send failures, catalog withdrawal after subscription
+termination, and one total setup deadline across a delayed fallback/restart.
+Terminal-loss tests abort pending save confirmation, avoid terminal writes, await
+cleanup and preserve exit status 129. Service protocol tests admit only the exact
+Pi 1.8 model-schema marker for bootstrap and policy inspection.
 Release checks also prove the configured-only catalog across model types
 and refreshes, build and inspect the static
 Rust service, and inspect the final Bun application and release archive. The

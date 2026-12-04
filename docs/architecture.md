@@ -91,6 +91,14 @@ additional approval subject. It controls availability; normal Pi settings and CL
 selection control activation, including automatic activation from MCP exposure.
 
 MCP servers use Pi's existing Streamable HTTP and stdio transports on the host.
+Admitted servers may negotiate the stateless MCP revision `2026-07-28`; setup,
+including a fallback and one stdio restart, shares a 30-second deadline. Managed
+clients never automatically resend a tool call to complete header, input or
+extension-result negotiation. Such a response withdraws the catalog and fails
+the attempt; a later explicit invocation can reconnect under fresh authorization.
+Managed clients refresh the catalog after the first subscription acknowledgment to
+cover changes during setup. Malformed stateless tool responses, subscription
+failure and termination also withdraw the catalog.
 The main TOML owns endpoints, commands, credential mappings, default exposure, and ordered
 per-server wildcard policies. The service combines explicit
 enabled flags with true winning and preserves each matching file as an approval
@@ -236,7 +244,7 @@ before spawning an actual worker in its requested workspace.
 
 The main TOML's required `[sessions].retention_days` controls host-side Pi
 conversation retention. The private entry point supplies the generic awaited
-Pi `beforeRun` hook introduced by patch `0004-session-startup-maintenance`.
+Pi `beforeRun` hook introduced by patch `0001-managed-runtime.patch`.
 After session selection and metadata-only exits, this hook receives the
 resolved interface mode, session manager, and optional effective custom session
 directory. It finishes before stdin consumption, theme initialization, or any

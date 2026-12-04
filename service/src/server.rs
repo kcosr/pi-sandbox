@@ -460,7 +460,7 @@ fn compatibility_message(body: &[u8], expected_platform: &str) -> Option<String>
         "invalid".into()
     }
     Some(format!(
-        "Expected api=1, policy=16, models=pi-1.5.0, platform={expected_platform}, arch=x64|arm64; supplied api={}, policy={}, models={}, platform={}, arch={}",
+        "Expected api=1, policy=16, models=pi-1.8.0, platform={expected_platform}, arch=x64|arm64; supplied api={}, policy={}, models={}, platform={}, arch={}",
         tag(&value["version"]),
         tag(&value["policy_schema"]),
         tag(&value["model_schema"]),
@@ -1051,7 +1051,7 @@ mod tests {
         });
         let mut bootstrap = body("bootstrap");
         bootstrap["policy_schema"] = 16.into();
-        bootstrap["model_schema"] = "pi-1.5.0".into();
+        bootstrap["model_schema"] = "pi-1.8.0".into();
         bootstrap["client"] = json!({"platform":"linux","architecture":"x64","application_version":"test","build_id":"test"});
         for (field, supplied) in [
             ("version", json!(2)),

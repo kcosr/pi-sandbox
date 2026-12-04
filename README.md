@@ -194,12 +194,13 @@ Use `install.sh --replace-config` only when intentionally replacing local defaul
 Service-profile client packages contain no local policy or model defaults.
 See [installation and operation](docs/installation.md).
 
-Pi Sandbox has its own release version. A clean checkout at `v0.14.0` uses Pi
+Pi Sandbox has its own release version. Current development targets Pi `1.8.0`;
+a clean checkout at the earlier `v0.14.0` tag uses Pi
 `1.5.0` and shows `1.5.0+ps.0.14.0` in `pi-sandbox --version` and the TUI header.
 Development builds add source identity. See [versions and releases](docs/releases.md)
 for the independent version numbers and source-only GitHub release process.
 
-`PI_CODING_AGENT_DIR` continues to select user-owned sessions, settings, skills,
+`PI_CODING_AGENT_DIR` or `--agent-dir DIR` selects user-owned sessions, settings, skills,
 themes, and logs. It does not redirect policy, the selected model catalog, or
 extension loading.
 
@@ -299,7 +300,7 @@ Pi Sandbox builds on several open-source projects:
 Pi Sandbox incorporates a pinned, minimally modified build of
 [Pi](https://github.com/earendil-works/pi), Copyright (c) 2025 Mario Zechner,
 distributed under the
-[MIT License](https://github.com/earendil-works/pi/blob/v1.5.0/LICENSE). The
+[MIT License](https://github.com/earendil-works/pi/blob/v1.8.0/LICENSE). The
 exact upstream version, commit, and source archive are recorded in
 [`pi-source.lock.json`](pi-source.lock.json); Pi Sandbox's changes to that source
 are maintained in [`patches/pi`](patches/pi/).
