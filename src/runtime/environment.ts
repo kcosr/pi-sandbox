@@ -17,6 +17,15 @@ export interface ManagedEnvironmentLease {
   restore(): void;
 }
 
+/** Capture child-process inheritance without consuming the terminal's parent-only resume token. */
+export function captureManagedHostEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+): Readonly<NodeJS.ProcessEnv> {
+  const captured = { ...environment };
+  delete captured.OSC7577_TOKEN;
+  return Object.freeze(captured);
+}
+
 /** Remove runtime injection channels while retaining Pi's ordinary user-state variables. */
 export function sanitizeManagedEnvironment(environment: NodeJS.ProcessEnv = process.env): void {
   for (const name of Object.keys(environment)) {

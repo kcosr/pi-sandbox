@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createManagedPiArguments,
+  createManagedResumeFlags,
   isManagedMcpSelected,
   isManagedToolSelected,
   managedExtensionSelection,
@@ -11,6 +12,43 @@ import {
 } from "./arguments.js";
 
 describe("managed Pi arguments", () => {
+  it("retains narrowing flags and optional-extension overrides in accepted resume arguments", () => {
+    const flags = createManagedResumeFlags(
+      [
+        "--no-extensions",
+        "--no-builtin-tools",
+        "--no-mcp",
+        "--tools",
+        "read",
+        "--skill",
+        "./skills",
+      ],
+      ["--disable-extension", "git", "--enable-extension=git", "--disable-extension=subagents"],
+    );
+    expect(flags).toEqual([
+      "--no-mcp",
+      "--tools",
+      "read",
+      "--skill",
+      "./skills",
+      "--enable-extension",
+      "git",
+      "--disable-extension",
+      "subagents",
+    ]);
+    expect(() => validateManagedArguments(flags)).not.toThrow();
+    expect(createManagedPiArguments(flags)).toEqual([
+      "--offline",
+      "--no-extensions",
+      "--no-builtin-tools",
+      "--no-mcp",
+      "--tools",
+      "read",
+      "--skill",
+      "./skills",
+    ]);
+  });
+
   it("consumes optional-extension overrides without interpreting prompts as switches", () => {
     const args = [
       "--disable-extension",
@@ -131,6 +169,29 @@ describe("managed Pi arguments", () => {
       "--no-extensions",
       "--no-builtin-tools",
     ]);
+  });
+
+  it.each([
+    ["auth", "login", "managed"],
+    ["auth", "login", "managed", "--api-key"],
+    ["auth", "login", "--api-key", "managed"],
+    ["auth", "login", "managed", "--no-browser"],
+    ["auth", "logout", "managed"],
+  ])("keeps native credential command grammar intact: %j", (...args) => {
+    expect(createManagedPiArguments(args)).toEqual([...args, "--offline"]);
+  });
+
+  it.each([
+    ["--api-key", "secret"],
+    ["--api-key=secret"],
+    ["auth", "login", "managed", "--api-key=secret"],
+    ["auth", "logout", "managed", "--api-key"],
+    ["auth", "check", "--api-key"],
+    ["auth", "print-api-key", "--api-key"],
+    ["auth", "login", "managed", "--extension", "/tmp/untrusted.ts"],
+    ["auth", "login", "managed", "--offline"],
+  ])("rejects authentication overrides and caller loading controls: %j", (...args) => {
+    expect(() => createManagedPiArguments(args)).toThrow(UnsafeManagedArgumentError);
   });
 
   it("keeps CLI availability separate from initial activation", () => {

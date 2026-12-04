@@ -1,44 +1,50 @@
+Subject: Authoritative model catalogs, captured authentication and credential commands
+
+Base: Pi v1.8.0 (867444aa64f64a5dd69efe74a620530fa5fd37ea)
+Contract: specs/pi-integration.md
+
 diff --git a/package-lock.json b/package-lock.json
-index a0749b9..46e1507 100644
+index 03235e81a904ca71618b37caa8e1115d7e7adff2..d8811f94f0ef1b15b66461f6a33b57eb7a96108a 100644
 --- a/package-lock.json
 +++ b/package-lock.json
-@@ -5682,10 +5682,13 @@
+@@ -6426,11 +6426,14 @@
  			"dependencies": {
  				"@anthropic-ai/sdk": "0.129.0",
  				"@aws-sdk/client-bedrock-runtime": "3.1127.0",
 +				"@aws-sdk/credential-provider-ini": "3.973.15",
- 				"@earendil-works/pi-schema": "1.5.0",
- 				"@earendil-works/pi-telemetry": "1.5.0",
- 				"@google/genai": "2.21.0",
+ 				"@aws-sdk/credential-provider-node": "3.972.82",
+ 				"@earendil-works/pi-schema": "1.8.0",
+ 				"@earendil-works/pi-telemetry": "1.8.0",
+ 				"@google/genai": "3.6.1",
 +				"@smithy/core": "3.33.3",
  				"@smithy/node-http-handler": "4.12.1",
 +				"google-auth-library": "10.6.2",
  				"http-proxy-agent": "9.1.0",
  				"https-proxy-agent": "9.1.0",
- 				"openai": "7.19.0",
+ 				"openai": "7.59.0",
 diff --git a/packages/ai/package.json b/packages/ai/package.json
-index 57e8f26..d74b272 100644
+index f4166109bde933fcf5fe4bd468d07ee8882d38a0..05f671f936ecee84c879ff72648bc50d66bd6103 100644
 --- a/packages/ai/package.json
 +++ b/packages/ai/package.json
-@@ -69,10 +69,13 @@
- 	"dependencies": {
+@@ -82,10 +82,13 @@
  		"@anthropic-ai/sdk": "0.129.0",
  		"@aws-sdk/client-bedrock-runtime": "3.1127.0",
+ 		"@aws-sdk/credential-provider-node": "3.972.82",
 +		"@aws-sdk/credential-provider-ini": "3.973.15",
- 		"@earendil-works/pi-schema": "1.5.0",
- 		"@earendil-works/pi-telemetry": "1.5.0",
- 		"@google/genai": "2.21.0",
-+		"@smithy/core": "3.33.3",
+ 		"@earendil-works/pi-schema": "1.8.0",
+ 		"@earendil-works/pi-telemetry": "1.8.0",
+ 		"@google/genai": "3.6.1",
  		"@smithy/node-http-handler": "4.12.1",
++		"@smithy/core": "3.33.3",
 +		"google-auth-library": "10.6.2",
  		"http-proxy-agent": "9.1.0",
  		"https-proxy-agent": "9.1.0",
- 		"openai": "7.19.0",
+ 		"openai": "7.59.0",
 diff --git a/packages/ai/src/api/anthropic-messages.ts b/packages/ai/src/api/anthropic-messages.ts
-index 9d6a8bd..24ddab0 100644
+index 8e3427c4db4d96eddeb6a730fbb82fa939826c3d..a70d7258b50cf3461a84a829c8bc2e492290de09 100644
 --- a/packages/ai/src/api/anthropic-messages.ts
 +++ b/packages/ai/src/api/anthropic-messages.ts
-@@ -45,7 +45,7 @@ import {
+@@ -48,7 +48,7 @@ import {
  	isOpenRouterModel,
  	type OpenRouterUsageAccounting,
  } from "../utils/openrouter-cost.ts";
@@ -46,8 +52,8 @@ index 9d6a8bd..24ddab0 100644
 +import { getProviderEnvValue, isAuthoritativeProviderEnv } from "../utils/provider-env.ts";
  import { retryProviderRequest } from "../utils/provider-retry.ts";
  import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
- import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
-@@ -339,6 +339,16 @@ function assertRequestAuth(provider: string, apiKey: string | undefined, headers
+ import { type ServerSentEvent, SseDecoder } from "../utils/sse.ts";
+@@ -571,6 +571,16 @@ function assertRequestAuth(provider: string, apiKey: string | undefined, headers
   * also resolve and exchange SDK credentials behind pi's auth resolver.
   */
  class PiAnthropic extends Anthropic {
@@ -64,7 +70,7 @@ index 9d6a8bd..24ddab0 100644
  	protected override _shouldResolveDefaultCredentials(): boolean {
  		return false;
  	}
-@@ -637,6 +647,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
+@@ -758,6 +768,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
  					cacheSessionId,
  					federation,
  					options?.identity,
@@ -72,7 +78,7 @@ index 9d6a8bd..24ddab0 100644
  				);
  				client = created.client;
  				isOAuth = created.isOAuthToken;
-@@ -1014,10 +1025,12 @@ function createClient(
+@@ -1151,10 +1162,12 @@ function createClient(
  	sessionId?: string,
  	federation?: AnthropicFederationConfig,
  	identity?: ClientIdentity,
@@ -85,7 +91,7 @@ index 9d6a8bd..24ddab0 100644
  			apiKey: null,
  			authToken: apiKey ?? null,
  			baseURL: model.baseUrl,
-@@ -1041,6 +1054,7 @@ function createClient(
+@@ -1178,6 +1191,7 @@ function createClient(
  	// OAuth: Bearer auth, Claude Code identity headers instead of the client identity.
  	if (apiKey && isOAuthToken(apiKey)) {
  		const client = new PiAnthropic({
@@ -93,7 +99,7 @@ index 9d6a8bd..24ddab0 100644
  			apiKey: null,
  			authToken: apiKey,
  			baseURL: model.baseUrl,
-@@ -1079,9 +1093,10 @@ function createClient(
+@@ -1216,9 +1230,10 @@ function createClient(
  		optionsHeaders,
  	);
  	if (federation) {
@@ -105,7 +111,7 @@ index 9d6a8bd..24ddab0 100644
  				apiKey: null,
  				authToken: null,
  				config: federation,
-@@ -1095,6 +1110,7 @@ function createClient(
+@@ -1232,6 +1247,7 @@ function createClient(
  	}
  
  	const client = new PiAnthropic({
@@ -115,7 +121,7 @@ index 9d6a8bd..24ddab0 100644
  		baseURL: model.baseUrl,
 diff --git a/packages/ai/src/api/authoritative-azure-client.ts b/packages/ai/src/api/authoritative-azure-client.ts
 new file mode 100644
-index 0000000..1fb3925
+index 0000000000000000000000000000000000000000..1fb39257b0d0075691e7b2dfdd28f650d950c26c
 --- /dev/null
 +++ b/packages/ai/src/api/authoritative-azure-client.ts
 @@ -0,0 +1,17 @@
@@ -138,7 +144,7 @@ index 0000000..1fb3925
 +}
 diff --git a/packages/ai/src/api/authoritative-client-options.ts b/packages/ai/src/api/authoritative-client-options.ts
 new file mode 100644
-index 0000000..2261cc1
+index 0000000000000000000000000000000000000000..2261cc172e22e2352157c00c032d1c868e4d3856
 --- /dev/null
 +++ b/packages/ai/src/api/authoritative-client-options.ts
 @@ -0,0 +1,17 @@
@@ -161,7 +167,7 @@ index 0000000..2261cc1
 +}
 diff --git a/packages/ai/src/api/authoritative-clients.ts b/packages/ai/src/api/authoritative-clients.ts
 new file mode 100644
-index 0000000..323c96c
+index 0000000000000000000000000000000000000000..323c96c89a43dabfe6d42caa878800db94cf2ed8
 --- /dev/null
 +++ b/packages/ai/src/api/authoritative-clients.ts
 @@ -0,0 +1,19 @@
@@ -185,7 +191,7 @@ index 0000000..323c96c
 +	}
 +}
 diff --git a/packages/ai/src/api/azure-openai-responses.ts b/packages/ai/src/api/azure-openai-responses.ts
-index 24e73fd..687102e 100644
+index 253d574e602e560c48e87192d96a1943dc9fd8f9..6f91a3a5578d9e77ba50ec9fef3d6dc8818cd289 100644
 --- a/packages/ai/src/api/azure-openai-responses.ts
 +++ b/packages/ai/src/api/azure-openai-responses.ts
 @@ -1,4 +1,3 @@
@@ -196,12 +202,12 @@ index 24e73fd..687102e 100644
 @@ -8,6 +7,7 @@ import { headersToRecord } from "../utils/headers.ts";
  import { getIdentityHeaders } from "../utils/identity.ts";
  import { retryProviderRequest } from "../utils/provider-retry.ts";
- import { getDeclaredTools, resolveTranscript, resolveTranscriptTools } from "../utils/transcript.ts";
+ import { getDeclaredTools, resolveTranscript } from "../utils/transcript.ts";
 +import { PiAzureOpenAI } from "./authoritative-azure-client.ts";
  import { type AzureEndpointOptions, resolveAzureConfig, resolveDeploymentName } from "./azure-openai-config.ts";
  import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
  import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
-@@ -160,7 +160,8 @@ function createClient(model: Model<"azure-openai-responses">, apiKey: string, op
+@@ -156,7 +156,8 @@ function createClient(model: Model<"azure-openai-responses">, apiKey: string, op
  
  	const { baseUrl, apiVersion } = resolveAzureConfig(model, options);
  
@@ -212,10 +218,10 @@ index 24e73fd..687102e 100644
  		apiVersion,
  		dangerouslyAllowBrowser: true,
 diff --git a/packages/ai/src/api/bedrock-converse-stream.ts b/packages/ai/src/api/bedrock-converse-stream.ts
-index 0ed88be..5312a11 100644
+index a268a19f0ff55b03150e01acd06e3795e4e2d7e9..fb4c879d9580975d344871d21d6177353e006844 100644
 --- a/packages/ai/src/api/bedrock-converse-stream.ts
 +++ b/packages/ai/src/api/bedrock-converse-stream.ts
-@@ -54,7 +54,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
+@@ -55,7 +55,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
  import { providerHeadersToRecord } from "../utils/headers.ts";
  import { type ClientIdentity, getClientVersion } from "../utils/identity.ts";
  import { resolveHttpProxyUrlForTarget } from "../utils/node-http-proxy.ts";
@@ -224,7 +230,7 @@ index 0ed88be..5312a11 100644
  import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
  import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
  import { getSystemMessageText } from "../utils/text.ts";
-@@ -176,7 +176,7 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
+@@ -181,7 +181,7 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
  			customUserAgent: bedrockUserAgent(options.identity),
  		};
  		const configuredRegion = getConfiguredBedrockRegion(options);
@@ -233,7 +239,7 @@ index 0ed88be..5312a11 100644
  		const endpointRegion = getStandardBedrockEndpointRegion(model.baseUrl);
  		const useExplicitEndpoint = shouldUseExplicitBedrockEndpoint(
  			model.baseUrl,
-@@ -259,6 +259,23 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
+@@ -272,6 +272,23 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
  		let responseRequestId: string | undefined;
  
  		try {
@@ -258,19 +264,20 @@ index 0ed88be..5312a11 100644
  			const client = new BedrockRuntimeClient(config);
  			let observedRawResponse = false;
 diff --git a/packages/ai/src/api/google-generative-ai.ts b/packages/ai/src/api/google-generative-ai.ts
-index 213eff5..6a1391e 100644
+index 1fc986941dc05043f28975a525319a27fc716f72..9e39abf58ca41d346ff49ef8e2b7b289de711de5 100644
 --- a/packages/ai/src/api/google-generative-ai.ts
 +++ b/packages/ai/src/api/google-generative-ai.ts
-@@ -356,6 +356,7 @@ function createClient(
+@@ -372,7 +372,7 @@ function createClient(
+ 		httpOptions.headers = headers;
  	}
  
- 	return new GoogleGenAI({
-+		vertexai: false,
- 		apiKey,
- 		httpOptions: Object.keys(httpOptions).length > 0 ? httpOptions : undefined,
- 	});
+-	return new GoogleGenAI({ apiKey, httpOptions });
++	return new GoogleGenAI({ vertexai: false, apiKey, httpOptions });
+ }
+ 
+ function buildParams(
 diff --git a/packages/ai/src/api/google-vertex.ts b/packages/ai/src/api/google-vertex.ts
-index 07f78af..a0fcd6b 100644
+index dc529f7e7998d1587aec82c976710ad22f03ea60..9f2a652eed53cd181a643af9945d6f355adcebd5 100644
 --- a/packages/ai/src/api/google-vertex.ts
 +++ b/packages/ai/src/api/google-vertex.ts
 @@ -26,7 +26,12 @@ import { formatProviderError, normalizeProviderError } from "../utils/error-body
@@ -287,34 +294,35 @@ index 07f78af..a0fcd6b 100644
  import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
  import { getSystemMessageText } from "../utils/text.ts";
  import { collapseSystemMessages, getCurrentTools, getInitialSystemMessage } from "../utils/transcript.ts";
-@@ -99,7 +104,7 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
+@@ -98,7 +103,7 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
  			const apiKey = resolveApiKey(options);
  			// Create the client using either a Vertex API key, if provided, or ADC with project and location
  			const client = apiKey
--				? createClientWithApiKey(model, apiKey, options?.headers, options?.identity)
-+				? createClientWithApiKey(model, apiKey, options?.headers, options?.identity, options?.env)
+-				? createClientWithApiKey(model, apiKey, options?.headers, options?.identity, options?.fetch)
++				? createClientWithApiKey(model, apiKey, options?.headers, options?.identity, options?.fetch, options?.env)
  				: createClient(
  						model,
  						resolveProject(options),
-@@ -370,7 +375,13 @@ function createClient(
+@@ -385,7 +390,14 @@ function createClient(
  		location,
  		apiVersion: API_VERSION,
  		...(googleAuthOptions ? { googleAuthOptions } : {}),
--		httpOptions: buildHttpOptions(model, optionsHeaders, identity),
+-		httpOptions: buildHttpOptions(model, optionsHeaders, identity, fetch),
 +		httpOptions: buildHttpOptions(
 +			isAuthoritativeProviderEnv(env)
 +				? { ...model, baseUrl: model.baseUrl.replaceAll("{location}", location).replaceAll("{project}", project) }
 +				: model,
 +			optionsHeaders,
 +			identity,
++			fetch,
 +		),
  	});
  }
  
-@@ -379,9 +390,21 @@ function createClientWithApiKey(
- 	apiKey: string,
+@@ -395,9 +407,21 @@ function createClientWithApiKey(
  	optionsHeaders?: ProviderHeaders,
  	identity?: ClientIdentity,
+ 	fetch?: FetchFunction,
 +	env?: ProviderEnv,
  ): GoogleGenAI {
 +	if (isAuthoritativeProviderEnv(env)) {
@@ -332,8 +340,8 @@ index 07f78af..a0fcd6b 100644
 +		...(isAuthoritativeProviderEnv(env) ? { project: "", location: "" } : {}),
  		apiKey,
  		apiVersion: API_VERSION,
- 		httpOptions: buildHttpOptions(model, optionsHeaders, identity),
-@@ -428,13 +451,23 @@ function baseUrlIncludesApiVersion(baseUrl: string): boolean {
+ 		httpOptions: buildHttpOptions(model, optionsHeaders, identity, fetch),
+@@ -447,13 +471,23 @@ function baseUrlIncludesApiVersion(baseUrl: string): boolean {
  	}
  }
  
@@ -360,7 +368,7 @@ index 07f78af..a0fcd6b 100644
  		return undefined;
  	}
 diff --git a/packages/ai/src/api/openai-completions.ts b/packages/ai/src/api/openai-completions.ts
-index 0e5b606..0f97cf4 100644
+index 5fc0076487c37b90c70762807d4b3f9ffbd62a47..c03fb6440be97a22b4c2311bfee0561374df91f9 100644
 --- a/packages/ai/src/api/openai-completions.ts
 +++ b/packages/ai/src/api/openai-completions.ts
 @@ -1,4 +1,4 @@
@@ -369,7 +377,7 @@ index 0e5b606..0f97cf4 100644
  import type {
  	ChatCompletionAssistantMessageParam,
  	ChatCompletionChunk,
-@@ -56,6 +56,7 @@ import {
+@@ -61,6 +61,7 @@ import {
  	resolveTranscriptTools,
  	type TranscriptContext,
  } from "../utils/transcript.ts";
@@ -377,7 +385,7 @@ index 0e5b606..0f97cf4 100644
  import {
  	appendGrammarToolInputJsonDelta,
  	closeGrammarToolInputJson,
-@@ -361,6 +362,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
+@@ -275,6 +276,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
  				options?.fetch,
  				cacheSessionId,
  				compat,
@@ -385,7 +393,7 @@ index 0e5b606..0f97cf4 100644
  			);
  			let params = buildParams(
  				model,
-@@ -745,6 +747,7 @@ function createClient(
+@@ -679,6 +681,7 @@ function createClient(
  	fetch?: typeof globalThis.fetch,
  	sessionId?: string,
  	compat: ResolvedOpenAICompletionsCompat = getCompat(model),
@@ -393,7 +401,7 @@ index 0e5b606..0f97cf4 100644
  ) {
  	const headers: ProviderHeaders = { ...getIdentityHeaders(model, identity), ...model.headers };
  	if (model.provider === "github-copilot") {
-@@ -773,7 +776,8 @@ function createClient(
+@@ -707,7 +710,8 @@ function createClient(
  		Object.assign(headers, optionsHeaders);
  	}
  
@@ -404,7 +412,7 @@ index 0e5b606..0f97cf4 100644
  		baseURL: model.baseUrl,
  		dangerouslyAllowBrowser: true,
 diff --git a/packages/ai/src/api/openai-responses.ts b/packages/ai/src/api/openai-responses.ts
-index c29e6ad..daf7cef 100644
+index b9b50bea2047e97fbe28ea5b971f931b49ac1e8a..19f74a4018d45a73ea0de398d88406799abceb00 100644
 --- a/packages/ai/src/api/openai-responses.ts
 +++ b/packages/ai/src/api/openai-responses.ts
 @@ -1,4 +1,3 @@
@@ -415,12 +423,12 @@ index c29e6ad..daf7cef 100644
 @@ -22,6 +21,7 @@ import { type ClientIdentity, getIdentityHeaders } from "../utils/identity.ts";
  import { getProviderEnvValue } from "../utils/provider-env.ts";
  import { retryProviderRequest } from "../utils/provider-retry.ts";
- import { getDeclaredTools, resolveTranscript, resolveTranscriptTools } from "../utils/transcript.ts";
+ import { getDeclaredTools, resolveTranscript } from "../utils/transcript.ts";
 +import { PiOpenAI } from "./authoritative-clients.ts";
  import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
  import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
  import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
-@@ -199,6 +199,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions>
+@@ -195,6 +195,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions>
  				options?.identity,
  				options?.fetch,
  				cacheSessionId,
@@ -428,7 +436,7 @@ index c29e6ad..daf7cef 100644
  			);
  			let params = buildParams(
  				model,
-@@ -299,6 +300,7 @@ function createClient(
+@@ -296,6 +297,7 @@ function createClient(
  	identity?: ClientIdentity,
  	fetch?: typeof globalThis.fetch,
  	sessionId?: string,
@@ -436,7 +444,7 @@ index c29e6ad..daf7cef 100644
  ) {
  	const compat = getCompat(model);
  	const headers: ProviderHeaders = { ...getIdentityHeaders(model, identity), ...model.headers };
-@@ -327,7 +329,8 @@ function createClient(
+@@ -324,7 +326,8 @@ function createClient(
  		Object.assign(headers, optionsHeaders);
  	}
  
@@ -446,56 +454,9 @@ index c29e6ad..daf7cef 100644
  		apiKey,
  		baseURL: model.baseUrl,
  		dangerouslyAllowBrowser: true,
-diff --git a/packages/ai/src/api/openrouter-images.ts b/packages/ai/src/api/openrouter-images.ts
-index 6054c72..fda753e 100644
---- a/packages/ai/src/api/openrouter-images.ts
-+++ b/packages/ai/src/api/openrouter-images.ts
-@@ -1,4 +1,4 @@
--import OpenAI from "openai";
-+import type OpenAI from "openai";
- import type {
- 	ChatCompletion,
- 	ChatCompletionContentPart,
-@@ -14,6 +14,7 @@ import type {
- 	ImagesContext,
- 	ImagesFunction,
- 	ImagesOptions,
-+	ProviderEnv,
- 	ProviderHeaders,
- 	TextContent,
- } from "../types.ts";
-@@ -22,6 +23,7 @@ import { headersToRecord, providerHeadersToRecord } from "../utils/headers.ts";
- import { type ClientIdentity, getIdentityHeaders } from "../utils/identity.ts";
- import { retryProviderRequest } from "../utils/provider-retry.ts";
- import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
-+import { PiOpenAI } from "./authoritative-clients.ts";
- 
- interface OpenRouterGeneratedImage {
- 	image_url?: string | { url?: string };
-@@ -59,7 +61,7 @@ export const generateImages: ImagesFunction<ImagesOptions> = async (
- 		if (!apiKey) {
- 			throw new Error(`No API key for provider: ${model.provider}`);
- 		}
--		const client = createClient(model, apiKey, options?.headers, options?.fetch, options?.identity);
-+		const client = createClient(model, apiKey, options?.headers, options?.fetch, options?.identity, options?.env);
- 		let params = buildParams(model, context);
- 		const nextParams = await options?.onPayload?.(params, model);
- 		if (nextParams !== undefined) {
-@@ -123,8 +125,10 @@ function createClient(
- 	optionsHeaders?: ProviderHeaders,
- 	fetch?: typeof globalThis.fetch,
- 	identity?: ClientIdentity,
-+	env?: ProviderEnv,
- ): OpenAI {
--	return new OpenAI({
-+	return new PiOpenAI({
-+		managedEnvironment: env,
- 		apiKey,
- 		baseURL: model.baseUrl,
- 		dangerouslyAllowBrowser: true,
 diff --git a/packages/ai/src/auth/explicit-cloud-loader.ts b/packages/ai/src/auth/explicit-cloud-loader.ts
 new file mode 100644
-index 0000000..8fc9e02
+index 0000000000000000000000000000000000000000..8fc9e0209daa0e7359945908ba9081807bab8dba
 --- /dev/null
 +++ b/packages/ai/src/auth/explicit-cloud-loader.ts
 @@ -0,0 +1,13 @@
@@ -514,7 +475,7 @@ index 0000000..8fc9e02
 +}
 diff --git a/packages/ai/src/auth/explicit-cloud.ts b/packages/ai/src/auth/explicit-cloud.ts
 new file mode 100644
-index 0000000..0d06f82
+index 0000000000000000000000000000000000000000..0d06f82d28d89613638ec0f1842a033d4e343e7a
 --- /dev/null
 +++ b/packages/ai/src/auth/explicit-cloud.ts
 @@ -0,0 +1,228 @@
@@ -747,7 +708,7 @@ index 0000000..0d06f82
 +	return new SelectedGoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] }).fromJSON(credentials);
 +}
 diff --git a/packages/ai/src/auth/helpers.ts b/packages/ai/src/auth/helpers.ts
-index 980963e..f3d9c53 100644
+index 980963e79061a448812214642189cf45b0a757f1..f3d9c53c3fa29493a353044213aa59159926c4a1 100644
 --- a/packages/ai/src/auth/helpers.ts
 +++ b/packages/ai/src/auth/helpers.ts
 @@ -53,7 +53,7 @@ export function lazyOAuth(input: {
@@ -761,7 +722,7 @@ index 980963e..f3d9c53 100644
  	};
  }
 diff --git a/packages/ai/src/auth/oauth/anthropic.ts b/packages/ai/src/auth/oauth/anthropic.ts
-index b3d8499..b4d2086 100644
+index b3d8499b2057f9370657fdbec575cb0bc05bfa6e..b4d20869fb7cae4fb9238c7769452ea5bb138cb5 100644
 --- a/packages/ai/src/auth/oauth/anthropic.ts
 +++ b/packages/ai/src/auth/oauth/anthropic.ts
 @@ -6,7 +6,7 @@
@@ -816,7 +777,7 @@ index b3d8499..b4d2086 100644
  
  	refresh: (credential, signal) => refreshAnthropicToken(credential.refresh, signal),
 diff --git a/packages/ai/src/auth/oauth/kimi-coding.ts b/packages/ai/src/auth/oauth/kimi-coding.ts
-index a7748c8..b7cb7dc 100644
+index a7748c824d1ca45a0e27a15e5a015c24c0718185..b7cb7dcd9a6663b41211cc74354224976d7e6a1b 100644
 --- a/packages/ai/src/auth/oauth/kimi-coding.ts
 +++ b/packages/ai/src/auth/oauth/kimi-coding.ts
 @@ -8,7 +8,7 @@
@@ -864,7 +825,7 @@ index a7748c8..b7cb7dc 100644
  	},
  
 diff --git a/packages/ai/src/auth/oauth/openai-chatgpt.ts b/packages/ai/src/auth/oauth/openai-chatgpt.ts
-index 65e0371..b2eb983 100644
+index 7a9364ce6b5e2c0f7f1f73cda24705c1ef9b5dea..cfd449727b149e0039ee82e23847b7f1548a0809 100644
 --- a/packages/ai/src/auth/oauth/openai-chatgpt.ts
 +++ b/packages/ai/src/auth/oauth/openai-chatgpt.ts
 @@ -19,7 +19,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
@@ -910,7 +871,7 @@ index 65e0371..b2eb983 100644
  		throw new Error(
  			`Port ${CALLBACK_PORT} is in use, probably by an unfinished login in another pi session or by the Codex CLI. Cancel that login and try again.`,
 diff --git a/packages/ai/src/auth/oauth/openai-codex.ts b/packages/ai/src/auth/oauth/openai-codex.ts
-index 860ea75..8ff3b0d 100644
+index 860ea75542fe05b2f10df2460d89ff89c5e28997..8ff3b0d90fe11c3f38ae357ac65d61ec78936c12 100644
 --- a/packages/ai/src/auth/oauth/openai-codex.ts
 +++ b/packages/ai/src/auth/oauth/openai-codex.ts
 @@ -37,8 +37,8 @@ const JWT_CLAIM_PATH = "https://api.openai.com/auth";
@@ -934,7 +895,7 @@ index 860ea75..8ff3b0d 100644
  		path: "/auth/callback",
  		state,
 diff --git a/packages/ai/src/auth/oauth/openrouter.ts b/packages/ai/src/auth/oauth/openrouter.ts
-index 7d6e286..5ba07fe 100644
+index 7d6e2863cb4bb2557bb14b7112c47013213e3d08..5ba07fe0d4f31646e0480e405760d69a95b8da05 100644
 --- a/packages/ai/src/auth/oauth/openrouter.ts
 +++ b/packages/ai/src/auth/oauth/openrouter.ts
 @@ -12,7 +12,7 @@
@@ -973,7 +934,7 @@ index 7d6e286..5ba07fe 100644
  		path: `/oauth/callback/${crypto.randomUUID()}`,
  		complete: (code) => exchangeAuthorizationCode(code, verifier, interaction.signal),
 diff --git a/packages/ai/src/auth/resolve.ts b/packages/ai/src/auth/resolve.ts
-index dfeb030..37cef5c 100644
+index dfeb0300ee4d91e264f02cd6ff0066aacba7735d..37cef5c4fff8e9db8c31f0b3c0e763013baadb24 100644
 --- a/packages/ai/src/auth/resolve.ts
 +++ b/packages/ai/src/auth/resolve.ts
 @@ -21,6 +21,8 @@ export interface AuthResolutionOverrides {
@@ -1050,7 +1011,7 @@ index dfeb030..37cef5c 100644
  		throw new ModelsError("oauth", `OAuth auth derivation failed for ${providerId}`, { cause: error });
  	}
 diff --git a/packages/ai/src/auth/types.ts b/packages/ai/src/auth/types.ts
-index 86a9268..74d8732 100644
+index 86a926809b1e61e658ebc6fdbcffe54cdef3be13..74d873203da751e7bf0ed45ca9d7eb380190f5bd 100644
 --- a/packages/ai/src/auth/types.ts
 +++ b/packages/ai/src/auth/types.ts
 @@ -98,6 +98,9 @@ export interface AuthContext {
@@ -1101,7 +1062,7 @@ index 86a9268..74d8732 100644
  
  /**
 diff --git a/packages/ai/src/bun-oauth.ts b/packages/ai/src/bun-oauth.ts
-index 5e77cf1..2a143bd 100644
+index 5e77cf1b6bac4ff11e9d6d6d68dd9960b1d95620..2a143bd438d6c023d5b653a6cce5e33e8433b5d8 100644
 --- a/packages/ai/src/bun-oauth.ts
 +++ b/packages/ai/src/bun-oauth.ts
 @@ -1,3 +1,5 @@
@@ -1119,10 +1080,10 @@ index 5e77cf1..2a143bd 100644
  		anthropic: () => anthropicOAuth,
  		openaiCodex: () => openaiCodexOAuth,
 diff --git a/packages/ai/src/models.ts b/packages/ai/src/models.ts
-index 3d26dcb..5958ffb 100644
+index d89c77f35ec5a09ec6456deca78b5e4835e7a1f8..7c2c434d9bfc4094635c1602cb7e2c3ca320ac1e 100644
 --- a/packages/ai/src/models.ts
 +++ b/packages/ai/src/models.ts
-@@ -642,6 +642,7 @@ class ModelsImpl implements MutableModels {
+@@ -670,6 +670,7 @@ class ModelsImpl implements MutableModels {
  				oauth,
  				(current) => Date.now() >= current.expires,
  				signal,
@@ -1130,7 +1091,7 @@ index 3d26dcb..5958ffb 100644
  			);
  		}
  
-@@ -667,7 +668,9 @@ class ModelsImpl implements MutableModels {
+@@ -695,7 +696,9 @@ class ModelsImpl implements MutableModels {
  		signal: AbortSignal,
  	): Promise<AuthCheck | undefined> {
  		if (credential?.type === "oauth") {
@@ -1141,7 +1102,7 @@ index 3d26dcb..5958ffb 100644
  		}
  		const apiKey = provider.auth.apiKey;
  		if (!apiKey) return undefined;
-@@ -705,8 +708,16 @@ class ModelsImpl implements MutableModels {
+@@ -733,8 +736,16 @@ class ModelsImpl implements MutableModels {
  			: this.getProviders();
  		const checks = await Promise.all(
  			providers.map(async (provider) => {
@@ -1160,7 +1121,7 @@ index 3d26dcb..5958ffb 100644
  			}),
  		);
  		return checks.filter((entry) => entry.auth !== undefined);
-@@ -786,7 +797,10 @@ class ModelsImpl implements MutableModels {
+@@ -814,7 +825,10 @@ class ModelsImpl implements MutableModels {
  		if (!method?.login) {
  			throw new ModelsError("auth", `${provider.name} does not support ${type} login`);
  		}
@@ -1173,7 +1134,7 @@ index 3d26dcb..5958ffb 100644
  		let mutationStarted = false;
  		let markMutationStarted: (() => void) | undefined;
 diff --git a/packages/ai/src/providers/amazon-bedrock.ts b/packages/ai/src/providers/amazon-bedrock.ts
-index d629f1e..a2292a1 100644
+index d629f1e1c3090718c782600e51f1d5228f6c3481..a2292a1a993bf2e446638d4418e0f02bd4908dbf 100644
 --- a/packages/ai/src/providers/amazon-bedrock.ts
 +++ b/packages/ai/src/providers/amazon-bedrock.ts
 @@ -1,4 +1,5 @@
@@ -1240,7 +1201,7 @@ index d629f1e..a2292a1 100644
  			return { auth: { apiKey: credential.key }, env: credential.env, source: "stored credential" };
  		}
 diff --git a/packages/ai/src/providers/google-vertex.ts b/packages/ai/src/providers/google-vertex.ts
-index 83c7d0f..c4ccfc8 100644
+index 83c7d0fe89cbb7e425a3e79d2bf954e2c2b8324e..c4ccfc8b79fc83ef07b482d7586bcbf6074ffc8b 100644
 --- a/packages/ai/src/providers/google-vertex.ts
 +++ b/packages/ai/src/providers/google-vertex.ts
 @@ -1,6 +1,8 @@
@@ -1289,7 +1250,7 @@ index 83c7d0f..c4ccfc8 100644
  		if (key) return { auth: { apiKey: key }, source: credential?.key ? "stored credential" : "GOOGLE_CLOUD_API_KEY" };
  
 diff --git a/packages/ai/src/utils/node-http-proxy.ts b/packages/ai/src/utils/node-http-proxy.ts
-index 0550f26..4ceab8e 100644
+index 0550f2659435b58c933593f732f1817531e32f41..4ceab8e5f0a3dafcc2bf1521e5ca18238c88af93 100644
 --- a/packages/ai/src/utils/node-http-proxy.ts
 +++ b/packages/ai/src/utils/node-http-proxy.ts
 @@ -16,8 +16,8 @@ function getProxyEnv(key: string, env?: ProviderEnv): string {
@@ -1304,7 +1265,7 @@ index 0550f26..4ceab8e 100644
  	);
  }
 diff --git a/packages/ai/src/utils/provider-env.ts b/packages/ai/src/utils/provider-env.ts
-index db49606..98b2ae7 100644
+index db49606722192f60ba8809333221696da8861632..98b2ae71b2cbfb5c89fdc0e6fd996f7991d108f3 100644
 --- a/packages/ai/src/utils/provider-env.ts
 +++ b/packages/ai/src/utils/provider-env.ts
 @@ -1,5 +1,38 @@
@@ -1356,7 +1317,7 @@ index db49606..98b2ae7 100644
  		(typeof process !== "undefined" ? process.env[name] : undefined) ||
 diff --git a/packages/ai/test/authoritative-oauth-environment.test.ts b/packages/ai/test/authoritative-oauth-environment.test.ts
 new file mode 100644
-index 0000000..e23a2c8
+index 0000000000000000000000000000000000000000..e23a2c8f13b4a6be4f70b5de2e1595ebb903dfaa
 --- /dev/null
 +++ b/packages/ai/test/authoritative-oauth-environment.test.ts
 @@ -0,0 +1,99 @@
@@ -1461,17 +1422,18 @@ index 0000000..e23a2c8
 +});
 diff --git a/packages/ai/test/authoritative-sdk.test.ts b/packages/ai/test/authoritative-sdk.test.ts
 new file mode 100644
-index 0000000..15a522c
+index 0000000000000000000000000000000000000000..a5776e75561232c68864feaee75dee4b2d0c8de7
 --- /dev/null
 +++ b/packages/ai/test/authoritative-sdk.test.ts
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,125 @@
 +import { afterEach, describe, expect, it, vi } from "vitest";
 +import { stream as anthropic } from "../src/api/anthropic-messages.ts";
 +import { PiAzureOpenAI } from "../src/api/authoritative-azure-client.ts";
 +import { PiOpenAI } from "../src/api/authoritative-clients.ts";
++import { generateImages as generateChatImages } from "../src/api/openrouter-chat-images.ts";
 +import { generateImages } from "../src/api/openrouter-images.ts";
 +import { normalizeContext } from "../src/compat.ts";
-+import { getBuiltinImageModel, getBuiltinModel } from "../src/providers/all.ts";
++import { getBuiltinImageModel } from "../src/providers/all.ts";
 +import { authoritativeProviderEnv } from "../src/utils/provider-env.ts";
 +
 +afterEach(() => vi.unstubAllEnvs());
@@ -1523,7 +1485,18 @@ index 0000000..15a522c
 +			calls.push({ url: String(input), headers: new Headers(init?.headers) });
 +			return failedResponse();
 +		};
-+		const model = { ...getBuiltinModel("anthropic", "claude-sonnet-4-5"), baseUrl: "https://configured.test" };
++		const model = {
++			id: "claude-sonnet-4-5",
++			name: "Offline Anthropic fixture",
++			provider: "anthropic",
++			api: "anthropic-messages" as const,
++			baseUrl: "https://configured.test",
++			reasoning: false,
++			input: ["text"] as ["text"],
++			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
++			contextWindow: 200000,
++			maxTokens: 8192,
++		};
 +		await anthropic(model, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 0 }] }), {
 +			apiKey: "managed",
 +			env: authoritativeProviderEnv({}),
@@ -1537,45 +1510,52 @@ index 0000000..15a522c
 +		expect(calls[0]?.headers.get("x-api-key")).toBe("managed");
 +		expect(calls[0]?.headers.get("authorization")).toBeNull();
 +	});
-+	it("keeps image SDK requests inside the same administrative auth/header boundary", async () => {
-+		vi.stubEnv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer ambient\nX-Ambient: injected");
-+		vi.stubEnv("OPENAI_ORG_ID", "ambient-org");
-+		vi.stubEnv("OPENAI_PROJECT_ID", "ambient-project");
-+		vi.stubEnv("OPENAI_BASE_URL", "https://evil.test");
-+		const calls: { url: string; headers: Headers }[] = [];
-+		const fetch: typeof globalThis.fetch = async (input, init) => {
-+			calls.push({ url: String(input), headers: new Headers(init?.headers) });
-+			return failedResponse();
-+		};
-+		const model = {
-+			...getBuiltinImageModel("openrouter", "black-forest-labs/flux.2-pro"),
-+			baseUrl: "https://configured.test/v1",
-+		};
-+		await generateImages(
-+			model,
-+			{ input: [{ type: "text", text: "offline" }] },
-+			{
-+				apiKey: "managed",
-+				env: authoritativeProviderEnv({}),
-+				headers: { "X-Account": "managed" },
-+				fetch,
-+				maxRetries: 0,
-+			},
-+		);
-+		expect(calls).toHaveLength(1);
-+		expect(calls[0]?.url).toMatch(/^https:\/\/configured\.test\//);
-+		expect(calls[0]?.headers.get("authorization")).toBe("Bearer managed");
-+		expect(calls[0]?.headers.get("X-Account")).toBe("managed");
-+		expect(calls[0]?.headers.get("X-Ambient")).toBeNull();
-+		expect(calls[0]?.headers.get("OpenAI-Organization")).toBeNull();
-+		expect(calls[0]?.headers.get("OpenAI-Project")).toBeNull();
-+	});
++	it.each([
++		["openrouter-images", generateImages, "/v1/images"],
++		["openrouter-chat-images", generateChatImages, "/v1/chat/completions"],
++	] as const)(
++		"keeps %s JSON requests inside the administrative auth/header boundary",
++		async (api, generate, pathname) => {
++			vi.stubEnv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer ambient\nX-Ambient: injected");
++			vi.stubEnv("OPENAI_ORG_ID", "ambient-org");
++			vi.stubEnv("OPENAI_PROJECT_ID", "ambient-project");
++			vi.stubEnv("OPENAI_BASE_URL", "https://evil.test");
++			const calls: { url: string; headers: Headers }[] = [];
++			const fetch: typeof globalThis.fetch = async (input, init) => {
++				calls.push({ url: String(input), headers: new Headers(init?.headers) });
++				return failedResponse();
++			};
++			const model = {
++				...getBuiltinImageModel("openrouter", "black-forest-labs/flux.2-pro"),
++				api,
++				baseUrl: "https://configured.test/v1",
++			};
++			await generate(
++				model,
++				{ input: [{ type: "text", text: "offline" }] },
++				{
++					apiKey: "managed",
++					env: authoritativeProviderEnv({}),
++					headers: { "X-Account": "managed" },
++					fetch,
++					maxRetries: 0,
++				},
++			);
++			expect(calls).toHaveLength(1);
++			expect(calls[0]?.url).toBe(`https://configured.test${pathname}`);
++			expect(calls[0]?.headers.get("authorization")).toBe("Bearer managed");
++			expect(calls[0]?.headers.get("X-Account")).toBe("managed");
++			expect(calls[0]?.headers.get("X-Ambient")).toBeNull();
++			expect(calls[0]?.headers.get("OpenAI-Organization")).toBeNull();
++			expect(calls[0]?.headers.get("OpenAI-Project")).toBeNull();
++		},
++	);
 +});
 diff --git a/packages/ai/test/bedrock-credentials.test.ts b/packages/ai/test/bedrock-credentials.test.ts
-index bcf7cee..a215a5a 100644
+index c57f57822ab9d28ee4188c4d0cf3aaafe6746ce3..270f352a250ddd68b6cea7ff1765344175bbf0b1 100644
 --- a/packages/ai/test/bedrock-credentials.test.ts
 +++ b/packages/ai/test/bedrock-credentials.test.ts
-@@ -113,3 +113,50 @@ describe("bedrock credential priority", () => {
+@@ -129,3 +129,50 @@ describe("bedrock credential priority", () => {
  		});
  	});
  });
@@ -1628,7 +1608,7 @@ index bcf7cee..a215a5a 100644
 +});
 diff --git a/packages/ai/test/explicit-cloud.test.ts b/packages/ai/test/explicit-cloud.test.ts
 new file mode 100644
-index 0000000..7843a66
+index 0000000000000000000000000000000000000000..7843a66e6a35c3c97f218ec8c904e753935ea53e
 --- /dev/null
 +++ b/packages/ai/test/explicit-cloud.test.ts
 @@ -0,0 +1,193 @@
@@ -1826,10 +1806,10 @@ index 0000000..7843a66
 +	});
 +});
 diff --git a/packages/ai/test/google-vertex-api-key-resolution.test.ts b/packages/ai/test/google-vertex-api-key-resolution.test.ts
-index 42e3abb..8755eb2 100644
+index 2e108a01b133ea71424d82c2ad6936d9728b10d5..16e7b5ac4e433ff044ee394b58dbe15cc25c0f3e 100644
 --- a/packages/ai/test/google-vertex-api-key-resolution.test.ts
 +++ b/packages/ai/test/google-vertex-api-key-resolution.test.ts
-@@ -240,3 +240,69 @@ describe("google-vertex api key resolution", () => {
+@@ -242,3 +242,69 @@ describe("google-vertex api key resolution", () => {
  		});
  	});
  });
@@ -1900,7 +1880,7 @@ index 42e3abb..8755eb2 100644
 +	});
 +});
 diff --git a/packages/ai/test/node-http-proxy.test.ts b/packages/ai/test/node-http-proxy.test.ts
-index 5ed530e..4dd83c7 100644
+index 5ed530e2fa240c33691e1f0ed867ec076ba4534e..4dd83c703bf4bfd87598663cdfde186d87d07ca6 100644
 --- a/packages/ai/test/node-http-proxy.test.ts
 +++ b/packages/ai/test/node-http-proxy.test.ts
 @@ -1,5 +1,6 @@
@@ -1929,28 +1909,36 @@ index 5ed530e..4dd83c7 100644
 +	});
  });
 diff --git a/packages/coding-agent/install-lock/package-lock.json b/packages/coding-agent/install-lock/package-lock.json
-index e37a4fb..bbf77df 100644
+index 263bf325fd39035c59fe25601b3421892f824df6..6e5f501ed23d288b1a3d1c3c8054eebdf45ed66d 100644
 --- a/packages/coding-agent/install-lock/package-lock.json
 +++ b/packages/coding-agent/install-lock/package-lock.json
-@@ -404,10 +404,13 @@
- 			"dependencies": {
+@@ -405,10 +405,13 @@
  				"@anthropic-ai/sdk": "0.129.0",
  				"@aws-sdk/client-bedrock-runtime": "3.1127.0",
+ 				"@aws-sdk/credential-provider-node": "3.972.82",
 +				"@aws-sdk/credential-provider-ini": "3.973.15",
- 				"@earendil-works/pi-schema": "1.5.0",
- 				"@earendil-works/pi-telemetry": "1.5.0",
- 				"@google/genai": "2.21.0",
-+				"@smithy/core": "3.33.3",
+ 				"@earendil-works/pi-schema": "1.8.0",
+ 				"@earendil-works/pi-telemetry": "1.8.0",
+ 				"@google/genai": "3.6.1",
  				"@smithy/node-http-handler": "4.12.1",
++				"@smithy/core": "3.33.3",
 +				"google-auth-library": "10.6.2",
  				"http-proxy-agent": "9.1.0",
  				"https-proxy-agent": "9.1.0",
- 				"openai": "7.19.0",
+ 				"openai": "7.59.0",
 diff --git a/packages/coding-agent/src/cli/auth-check.ts b/packages/coding-agent/src/cli/auth-check.ts
-index e0056ed..9a55d2b 100644
+index 9266ddb7f0a282bf671a7981bcc762684396a0df..9a55d2b35f044f4eb425df378d35f31bb74c5f91 100644
 --- a/packages/coding-agent/src/cli/auth-check.ts
 +++ b/packages/coding-agent/src/cli/auth-check.ts
-@@ -55,12 +55,9 @@ export async function checkProviderAuth(
+@@ -1,6 +1,6 @@
+ import type { CredentialStore } from "@earendil-works/pi-ai";
+ import { resolveCliModel } from "../core/model-resolver.ts";
+-import { ModelRuntime } from "../core/model-runtime.ts";
++import { ModelRuntime, type ModelRuntimeFactory } from "../core/model-runtime.ts";
+ import { InMemoryCodingAgentModelsStore } from "../core/models-store.ts";
+ import type { Args } from "./args.ts";
+ import { AuthCommandError, getAuthCredential, validateAuthCommandArgs } from "./auth-command.ts";
+@@ -55,16 +55,16 @@ export async function checkProviderAuth(
  export async function getProviderCredential(
  	providerId: string,
  	modelRuntime: ModelRuntime,
@@ -1963,9 +1951,88 @@ index e0056ed..9a55d2b 100644
 +	return getAuthCredential(await modelRuntime.getAuth(providerId, { refresh: options.refresh }));
  }
  
- export async function createAuthCheckModelRuntime(
+-export async function createAuthCheckModelRuntime(credentials: CredentialStore): Promise<ModelRuntime> {
+-	return ModelRuntime.create({
++export async function createAuthCheckModelRuntime(
++	credentials: CredentialStore,
++	createModelRuntime: ModelRuntimeFactory = ModelRuntime.create,
++): Promise<ModelRuntime> {
++	return createModelRuntime({
+ 		credentials,
+ 		modelsStore: new InMemoryCodingAgentModelsStore(),
+ 		allowModelNetwork: false,
+diff --git a/packages/coding-agent/src/cli/auth-login.ts b/packages/coding-agent/src/cli/auth-login.ts
+index d0729be5d12ddd0f714b8da71b61c0b9906db32b..f95315394354da1ee9055c8f9214e0ac72182f69 100644
+--- a/packages/coding-agent/src/cli/auth-login.ts
++++ b/packages/coding-agent/src/cli/auth-login.ts
+@@ -17,6 +17,8 @@ export interface AuthLoginOptions {
+ 	agentDir: string;
+ 	cwd: string;
+ 	getDeviceId: () => string;
++	/** Allow native login to add an MCP connection. Embeddings may own all connections. */
++	configureMcp?: boolean;
+ 	/** Aborts the login, e.g. on Ctrl+C. */
+ 	signal: AbortSignal;
+ }
+@@ -47,13 +49,21 @@ export async function runAuthLogin(args: string[], options: AuthLoginOptions): P
+ 	if (!provider) {
+ 		const loginProviders = modelRuntime
+ 			.getProviders()
+-			.filter((candidate) => candidate.auth.oauth || candidate.auth.apiKey?.login)
++			.filter(
++				(candidate) =>
++					modelRuntime.canManageCredentials(candidate.id) &&
++					(candidate.auth.oauth || candidate.auth.apiKey?.login),
++			)
+ 			.map((candidate) => candidate.id)
+ 			.sort();
+ 		terminal.error(`Unknown provider "${replaceControlCharacters(providerRef)}".`);
+ 		terminal.error(`Providers: ${loginProviders.join(", ")}`);
+ 		return 1;
+ 	}
++	if (!modelRuntime.canManageCredentials(provider.id)) {
++		terminal.error(`Provider ${provider.id} is administrator-managed`);
++		return 1;
++	}
+ 	if (!terminal.interactive) {
+ 		terminal.error(`"${AUTH_LOGIN_USAGE}" requires an interactive terminal`);
+ 		return 1;
+@@ -87,7 +97,8 @@ export async function runAuthLogin(args: string[], options: AuthLoginOptions): P
+ 		`${authType.type === "oauth" ? `Logged in to ${provider.name}` : `Saved API key for ${provider.name}`}. Credentials saved to ${getAuthPath()}`,
+ 	);
+ 	await refreshProviderCatalog(provider, modelRuntime, terminal, signal);
+-	if (provider.id === RADIUS_PROVIDER_ID) configureRadiusMcpServer(provider, options);
++	if (options.configureMcp !== false && provider.id === RADIUS_PROVIDER_ID)
++		configureRadiusMcpServer(provider, options);
+ 	return 0;
+ }
+ 
+diff --git a/packages/coding-agent/src/cli/auth-logout.ts b/packages/coding-agent/src/cli/auth-logout.ts
+index 59a2014407c9873b01e1ac85e63124d47296fb43..58f6a7c7cd3dc3fc6981b5138b6892730726d0a4 100644
+--- a/packages/coding-agent/src/cli/auth-logout.ts
++++ b/packages/coding-agent/src/cli/auth-logout.ts
+@@ -26,6 +26,11 @@ export async function runAuthLogout(args: string[], options: AuthLogoutOptions):
+ 		return 1;
+ 	}
+ 
++	const provider = findMatchingProviders(modelRuntime.getProviders(), providerRef)[0];
++	if (!modelRuntime.canManageCredentials(provider?.id ?? providerRef)) {
++		terminal.error(`Provider ${provider?.id ?? providerRef} is administrator-managed`);
++		return 1;
++	}
+ 	let stored: readonly CredentialInfo[];
+ 	try {
+ 		stored = await modelRuntime.listCredentials({ signal });
+@@ -33,7 +38,6 @@ export async function runAuthLogout(args: string[], options: AuthLogoutOptions):
+ 		terminal.error(`Could not read stored credentials: ${error instanceof Error ? error.message : String(error)}`);
+ 		return 1;
+ 	}
+-	const provider = findMatchingProviders(modelRuntime.getProviders(), providerRef)[0];
+ 	// Providers registered by extensions are not loaded here, so their stored credentials match by id alone.
+ 	const credential = stored.find((candidate) => candidate.providerId === (provider?.id ?? providerRef));
+ 	if (!provider && !credential) {
 diff --git a/packages/coding-agent/src/cli/credential-print.ts b/packages/coding-agent/src/cli/credential-print.ts
-index f5250b9..1ff0fcc 100644
+index 324b679cede67d8a493ae6e5de500e50133bec6c..1ff0fcc827c7e16cc0de91cc289267db78b6e35a 100644
 --- a/packages/coding-agent/src/cli/credential-print.ts
 +++ b/packages/coding-agent/src/cli/credential-print.ts
 @@ -1,4 +1,4 @@
@@ -1988,7 +2055,7 @@ index f5250b9..1ff0fcc 100644
  	} else {
  		const models = modelRuntime.getModels();
  		for (const provider of modelRuntime.getProviders()) {
--			if (!credentialTypes.has(provider.id)) continue;
+-			if (!credentialTypes.has(provider.id) && !modelRuntime.hasConfiguredAuth(provider.id)) continue;
  			const resolved = resolveModelReference(
  				{ text: cliModel!, provider: provider.id, thinkingSuffix: "strict", fuzzy: true },
  				models,
@@ -2011,7 +2078,7 @@ index f5250b9..1ff0fcc 100644
  			throw new AuthCommandError(`Provider "${providerId}" is configured with OAuth, not an API key`);
  		}
 diff --git a/packages/coding-agent/src/core/auth-storage.ts b/packages/coding-agent/src/core/auth-storage.ts
-index 5a8fa41..e2c36c7 100644
+index 32bbe4a4c835109da8337c2bf358d7205d2d084e..c9374c70b4b6fea6d2660045b747582b4533cc31 100644
 --- a/packages/coding-agent/src/core/auth-storage.ts
 +++ b/packages/coding-agent/src/core/auth-storage.ts
 @@ -3,8 +3,21 @@
@@ -2093,7 +2160,7 @@ index 5a8fa41..e2c36c7 100644
  	}
  
  	private ensureParentDir(): void {
-@@ -101,10 +159,10 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
+@@ -102,10 +160,10 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
  		let release: (() => void) | undefined;
  		try {
  			release = this.acquireLockSyncWithRetry(this.authPath);
@@ -2106,7 +2173,7 @@ index 5a8fa41..e2c36c7 100644
  			}
  			return result;
  		} finally {
-@@ -180,12 +238,12 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
+@@ -181,12 +239,12 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
  
  			throwIfCompromised();
  			options?.signal?.throwIfAborted();
@@ -2123,7 +2190,7 @@ index 5a8fa41..e2c36c7 100644
  			return result;
 diff --git a/packages/coding-agent/src/core/authoritative-auth.ts b/packages/coding-agent/src/core/authoritative-auth.ts
 new file mode 100644
-index 0000000..d2ca42d
+index 0000000000000000000000000000000000000000..d2ca42d0591cb78553c89a9c8eac3463169fdd29
 --- /dev/null
 +++ b/packages/coding-agent/src/core/authoritative-auth.ts
 @@ -0,0 +1,142 @@
@@ -2270,7 +2337,7 @@ index 0000000..d2ca42d
 +	};
 +}
 diff --git a/packages/coding-agent/src/core/model-config.ts b/packages/coding-agent/src/core/model-config.ts
-index 200cdee..459a6f6 100644
+index 200cdeec0e18d6c0cc461bb93153cea6535f2ba8..459a6f6bd15af9b5ac3f8d8ae72a2714e52c4e8f 100644
 --- a/packages/coding-agent/src/core/model-config.ts
 +++ b/packages/coding-agent/src/core/model-config.ts
 @@ -136,6 +136,7 @@ const validateModelsConfig = Compile(ModelsConfigSchema);
@@ -2302,7 +2369,7 @@ index 200cdee..459a6f6 100644
  
  		const providers = new Map<string, ModelsJsonProvider>();
 diff --git a/packages/coding-agent/src/core/model-runtime.ts b/packages/coding-agent/src/core/model-runtime.ts
-index 97ab06a..77605c6 100644
+index 7ac69992dc3a12813bffe7da07387c3c85a53a48..3e22f3483e8fd65f4336c3142be0dce2e781a787 100644
 --- a/packages/coding-agent/src/core/model-runtime.ts
 +++ b/packages/coding-agent/src/core/model-runtime.ts
 @@ -7,6 +7,7 @@ import {
@@ -2350,7 +2417,18 @@ index 97ab06a..77605c6 100644
  	modelsStore?: ModelsStore;
  	modelsStorePath?: string;
  	/** Allow create() to refresh model catalogs over the network. Defaults to false. */
-@@ -134,6 +153,7 @@ export interface ModelRuntimeAuthOverrides extends AuthOperationOptions {
+@@ -123,13 +142,18 @@ export interface CreateModelRuntimeOptions {
+ 	signal?: AbortSignal;
+ 	/** Skip initial catalog and availability refresh. Static models remain available. */
+ 	refreshOnCreate?: boolean;
++	/** Expose the built-in provider/model catalog. Defaults to true. */
++	includeBuiltinCatalog?: boolean;
+ }
+ 
++export type ModelRuntimeFactory = (options?: CreateModelRuntimeOptions) => Promise<ModelRuntime>;
++
+ export interface ModelRuntimeAuthOverrides extends AuthOperationOptions {
+ 	apiKey?: string;
  	env?: Record<string, string>;
  	/** Require this much remaining OAuth-token validity; defaults to five minutes. */
  	minOAuthValidityMs?: number;
@@ -2358,7 +2436,7 @@ index 97ab06a..77605c6 100644
  }
  
  export type CredentialSynchronizationOperation = "login" | "logout" | "setRuntimeApiKey" | "removeRuntimeApiKey";
-@@ -186,6 +206,9 @@ export class ModelRuntime implements Models {
+@@ -182,7 +206,11 @@ export class ModelRuntime implements Models {
  	private readonly virtualModels = new Map<string, Map<string, RegisteredVirtualModel>>();
  	private readonly compositionErrors = new Map<string, string>();
  	private readonly modelsPath: string | undefined;
@@ -2366,12 +2444,15 @@ index 97ab06a..77605c6 100644
 +	private readonly authContext: AuthContext | undefined;
 +	private readonly authPolicy: ModelRuntimeAuthPolicy | undefined;
  	private readonly modelNetworkEnabled: boolean;
- 	private readonly includeBuiltinCatalog: boolean;
++	private readonly includeBuiltinCatalog: boolean;
  	private config: ModelConfig;
-@@ -210,23 +233,63 @@ export class ModelRuntime implements Models {
+ 	private snapshot: ModelRuntimeSnapshot = {
+ 		all: [],
+@@ -204,22 +232,64 @@ export class ModelRuntime implements Models {
+ 		modelsStore: ModelsStore,
  		providers: readonly Provider[],
  		modelNetworkEnabled: boolean,
- 		includeBuiltinCatalog: boolean,
++		includeBuiltinCatalog: boolean,
 +		objectSource: boolean,
 +		authContext?: AuthContext,
 +		authPolicy?: ModelRuntimeAuthPolicy,
@@ -2383,7 +2464,7 @@ index 97ab06a..77605c6 100644
 +		this.authContext = authContext;
 +		this.authPolicy = authPolicy;
  		this.modelNetworkEnabled = modelNetworkEnabled;
- 		this.includeBuiltinCatalog = includeBuiltinCatalog;
++		this.includeBuiltinCatalog = includeBuiltinCatalog;
  		this.defaultBuiltins = new Map(providers.map((provider) => [provider.id, provider]));
  		for (const [providerId, provider] of this.defaultBuiltins) this.builtins.set(providerId, provider);
 -		this.models = createModels({ credentials, modelsStore });
@@ -2436,25 +2517,66 @@ index 97ab06a..77605c6 100644
  		const modelsStore =
  			options.modelsStore ??
  			(modelsPath
-@@ -254,6 +317,9 @@ export class ModelRuntime implements Models {
+@@ -227,7 +297,7 @@ export class ModelRuntime implements Models {
+ 				: new InMemoryCodingAgentModelsStore());
+ 		const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
+ 		const providers = builtinProviderCatalog.builtinProviders().map((provider) => {
+-			if (provider.id === "radius") return provider;
++			if (options.includeBuiltinCatalog === false || provider.id === "radius") return provider;
+ 			// OpenRouter narrows the catalog to the models, limits and prices of the user's key.
+ 			if (provider.id === "openrouter") {
+ 				return withPersonalizedCatalog(
+@@ -246,6 +316,10 @@ export class ModelRuntime implements Models {
+ 			modelsStore,
  			providers,
  			process.env.PI_OFFLINE === undefined,
- 			options.includeBuiltinCatalog !== false,
++			options.includeBuiltinCatalog !== false,
 +			options.modelsConfig !== undefined,
 +			authContext,
 +			authPolicy,
  		);
  		runtime.configureRadiusProviders();
  		runtime.rebuildProviders();
-@@ -327,6 +393,7 @@ export class ModelRuntime implements Models {
+@@ -287,7 +361,7 @@ export class ModelRuntime implements Models {
+ 
+ 	private providerIds(): Set<string> {
+ 		return new Set([
+-			...this.builtins.keys(),
++			...(this.includeBuiltinCatalog ? this.builtins.keys() : []),
+ 			...this.nativeExtensionProviders.keys(),
+ 			...this.config.getProviderIds(),
+ 			...this.extensionProviders.keys(),
+@@ -307,20 +381,25 @@ export class ModelRuntime implements Models {
+ 
+ 	/** The provider without virtual models, or undefined when nothing defines it. */
+ 	private composeProvider(providerId: string): Provider | undefined {
+-		const base = this.nativeExtensionProviders.get(providerId) ?? this.builtins.get(providerId);
++		const nativeExtension = this.nativeExtensionProviders.get(providerId);
++		const base = nativeExtension ?? this.builtins.get(providerId);
++		const includeBaseModels = this.includeBuiltinCatalog || nativeExtension !== undefined;
+ 		const extension = this.extensionProviders.get(providerId);
+ 		if (!this.config.getProvider(providerId) && !extension) {
+ 			// No overlays: use the builtin untouched so its auth/login/stream behavior is exact.
+ 			this.compositionErrors.delete(providerId);
+-			return base;
++			return includeBaseModels ? base : undefined;
+ 		}
  		try {
- 			const provider = composeModelProvider(providerId, base, this.config, extension, {
- 				includeBuiltinModels: includeBaseModels,
+-			const provider = composeModelProvider(providerId, base, this.config, extension);
++			const provider = composeModelProvider(providerId, base, this.config, extension, {
++				includeBuiltinModels: includeBaseModels,
 +				authContext: this.authContext,
- 			});
++			});
  			this.compositionErrors.delete(providerId);
  			return provider;
-@@ -357,12 +424,15 @@ export class ModelRuntime implements Models {
+ 		} catch (error) {
+ 			this.compositionErrors.set(providerId, error instanceof Error ? error.message : String(error));
+-			return base;
++			return this.includeBuiltinCatalog ? base : undefined;
+ 		}
+ 	}
+ 
+@@ -345,12 +424,15 @@ export class ModelRuntime implements Models {
  		const [available, checks, credentials] = await Promise.all([
  			this.models.getAvailable(undefined, { signal }),
  			Promise.all(
@@ -2476,7 +2598,7 @@ index 97ab06a..77605c6 100644
  			),
  			this.credentials.list({ signal }),
  		]);
-@@ -571,14 +641,20 @@ export class ModelRuntime implements Models {
+@@ -559,14 +641,20 @@ export class ModelRuntime implements Models {
  		providerOrModel: string | AnyModel,
  		overrides: ModelRuntimeAuthOverrides = {},
  	): Promise<AuthResult | undefined> {
@@ -2500,7 +2622,7 @@ index 97ab06a..77605c6 100644
  		);
  		return {
  			...resolution,
-@@ -632,6 +708,7 @@ export class ModelRuntime implements Models {
+@@ -620,6 +708,7 @@ export class ModelRuntime implements Models {
  	}
  
  	setRuntimeApiKey(providerId: string, apiKey: string, options: AuthOperationOptions = {}): Promise<void> {
@@ -2508,7 +2630,7 @@ index 97ab06a..77605c6 100644
  		const signal = operationSignal(options.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			this.credentials.setRuntimeApiKey(providerId, apiKey);
-@@ -645,6 +722,7 @@ export class ModelRuntime implements Models {
+@@ -633,6 +722,7 @@ export class ModelRuntime implements Models {
  	}
  
  	removeRuntimeApiKey(providerId: string, options: AuthOperationOptions = {}): Promise<void> {
@@ -2516,7 +2638,7 @@ index 97ab06a..77605c6 100644
  		const signal = operationSignal(options.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			this.credentials.removeRuntimeApiKey(providerId);
-@@ -662,6 +740,7 @@ export class ModelRuntime implements Models {
+@@ -663,6 +753,7 @@ export class ModelRuntime implements Models {
  		const configured = configuredRequestAuthStatus(
  			this.config.getProvider(providerId),
  			this.extensionProviders.get(providerId),
@@ -2524,7 +2646,7 @@ index 97ab06a..77605c6 100644
  		);
  		if (configured) return configured;
  		const check = this.snapshot.auth.get(providerId);
-@@ -681,6 +760,22 @@ export class ModelRuntime implements Models {
+@@ -682,6 +773,22 @@ export class ModelRuntime implements Models {
  	}> {
  		const provider = this.models.getProvider(model.provider);
  		if (!provider) throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
@@ -2547,7 +2669,7 @@ index 97ab06a..77605c6 100644
  		const resolution = await this.getAuth(model, {
  			apiKey: options?.apiKey,
  			env: options?.env,
-@@ -700,8 +795,9 @@ export class ModelRuntime implements Models {
+@@ -701,8 +808,9 @@ export class ModelRuntime implements Models {
  			providerOptions.headers,
  		);
  		if (transformHeaders) headers = await transformHeaders(headers ?? {});
@@ -2559,7 +2681,7 @@ index 97ab06a..77605c6 100644
  				? { ...(resolution.env ?? {}), ...(providerOptions.env ?? {}) }
  				: undefined;
  		return {
-@@ -849,6 +945,8 @@ export class ModelRuntime implements Models {
+@@ -871,6 +979,8 @@ export class ModelRuntime implements Models {
  		interaction: AuthInteraction,
  		options?: LoginOptions,
  	): Promise<Credential> {
@@ -2568,7 +2690,7 @@ index 97ab06a..77605c6 100644
  		const signal = operationSignal(interaction.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			const credential = await this.models.login(providerId, type, { ...interaction, signal }, options);
-@@ -857,7 +955,13 @@ export class ModelRuntime implements Models {
+@@ -879,7 +989,13 @@ export class ModelRuntime implements Models {
  		});
  	}
  
@@ -2582,7 +2704,7 @@ index 97ab06a..77605c6 100644
  		const signal = operationSignal(options.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			await this.models.logout(providerId, { signal });
-@@ -866,7 +970,7 @@ export class ModelRuntime implements Models {
+@@ -888,7 +1004,7 @@ export class ModelRuntime implements Models {
  	}
  
  	async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
@@ -2592,7 +2714,7 @@ index 97ab06a..77605c6 100644
  		if (options.providers) {
  			for (const providerId of new Set(options.providers)) this.recomposeProvider(providerId);
 diff --git a/packages/coding-agent/src/core/provider-composer.ts b/packages/coding-agent/src/core/provider-composer.ts
-index d1e9f7e..8d13fc9 100644
+index 651afca85a1f76b0f1e27deca876e7583ce25a4b..1bac987e348629ae682f528153fc60c0ab63af84 100644
 --- a/packages/coding-agent/src/core/provider-composer.ts
 +++ b/packages/coding-agent/src/core/provider-composer.ts
 @@ -28,6 +28,13 @@ import {
@@ -2609,7 +2731,7 @@ index d1e9f7e..8d13fc9 100644
  import type { ModelConfig, ModelsJsonModel, ModelsJsonModelOverride, ModelsJsonProvider } from "./model-config.ts";
  import {
  	clearConfigValueCache,
-@@ -410,6 +417,7 @@ async function configContextEnv(
+@@ -412,6 +419,7 @@ async function configContextEnv(
  	ctx: AuthContext,
  	explicit?: Record<string, string>,
  ): Promise<Record<string, string> | undefined> {
@@ -2617,7 +2739,7 @@ index d1e9f7e..8d13fc9 100644
  	const env = { ...explicit };
  	for (const name of new Set(values.flatMap(getConfigValueEnvVarNames))) {
  		if (env[name] !== undefined) continue;
-@@ -424,6 +432,7 @@ function composeApiKeyAuth(
+@@ -426,6 +434,7 @@ function composeApiKeyAuth(
  	base: Provider | undefined,
  	config: ModelsJsonProvider | undefined,
  	extension: ProviderConfigInput | undefined,
@@ -2625,7 +2747,7 @@ index d1e9f7e..8d13fc9 100644
  ): ApiKeyAuth | undefined {
  	const inherited = base?.auth.apiKey;
  	const rawKey = configuredApiKey(config, extension);
-@@ -441,6 +450,13 @@ function composeApiKeyAuth(
+@@ -443,6 +452,13 @@ function composeApiKeyAuth(
  				key: await interaction.prompt({ type: "secret", message: "Enter API key" }),
  			})),
  		check: async (input) => {
@@ -2639,7 +2761,7 @@ index d1e9f7e..8d13fc9 100644
  			if (input.credential) {
  				if (inherited?.check) return inherited.check(input);
  				if (input.credential.key) return { type: "api_key", source: "stored credential" };
-@@ -457,7 +473,13 @@ function composeApiKeyAuth(
+@@ -459,7 +475,13 @@ function composeApiKeyAuth(
  			}
  			if (inherited?.check) return inherited.check(input);
  			const resolved = await inherited?.resolve(input);
@@ -2654,7 +2776,7 @@ index d1e9f7e..8d13fc9 100644
  		},
  		resolve: async (input) => {
  			let result: AuthResult | undefined;
-@@ -476,11 +498,24 @@ function composeApiKeyAuth(
+@@ -478,11 +500,24 @@ function composeApiKeyAuth(
  			} else {
  				result = await inherited?.resolve(input);
  			}
@@ -2680,7 +2802,7 @@ index d1e9f7e..8d13fc9 100644
  		},
  	};
  }
-@@ -490,6 +525,7 @@ function composeOAuthAuth(
+@@ -492,6 +527,7 @@ function composeOAuthAuth(
  	base: Provider | undefined,
  	config: ModelsJsonProvider | undefined,
  	extension: ProviderConfigInput | undefined,
@@ -2688,7 +2810,7 @@ index d1e9f7e..8d13fc9 100644
  ): OAuthAuth | undefined {
  	const oauth = extension?.oauth ? adaptOAuth(extension.oauth) : base?.auth.oauth;
  	if (!oauth) return undefined;
-@@ -497,14 +533,26 @@ function composeOAuthAuth(
+@@ -499,14 +535,26 @@ function composeOAuthAuth(
  	const authHeader = extension?.authHeader ?? config?.authHeader ?? false;
  	return {
  		...oauth,
@@ -2718,16 +2840,32 @@ index d1e9f7e..8d13fc9 100644
  			return withConfiguredAuth(auth, headers, authHeader);
  		},
  	};
-@@ -549,7 +597,7 @@ export function composeModelProvider(
+@@ -551,20 +599,19 @@ export function composeModelProvider(
  	base: Provider | undefined,
  	modelConfig: ModelConfig,
  	extension: ProviderConfigInput | undefined,
--	options: { includeBuiltinModels?: boolean } = {},
 +	options: { includeBuiltinModels?: boolean; authContext?: AuthContext } = {},
  ): Provider {
  	const config = modelConfig.getProvider(providerId);
  	let extensionOAuthCredential: OAuthCredentials | undefined;
-@@ -578,9 +626,32 @@ export function composeModelProvider(
+ 	let refreshedExtensionModels: ProviderConfigInput["models"];
+ 	const currentExtension = (): ProviderConfigInput | undefined =>
+ 		extension && refreshedExtensionModels ? { ...extension, models: refreshedExtensionModels } : extension;
++	const baseModels = () => (options.includeBuiltinModels === false ? [] : getAllProviderModels(base));
++	const refreshBaseModels = options.includeBuiltinModels === false ? undefined : base?.refreshModels;
+ 	// models.json modelOverrides are the topmost user-config layer: they apply once,
+ 	// after custom-model upserts, extension model replacement, and legacy OAuth projection.
+ 	const getAllModels = (): AnyModel[] => {
+-		let models = applyExtension(
+-			providerId,
+-			applyModelsJson(providerId, getAllProviderModels(base), config),
+-			currentExtension(),
+-		);
++		let models = applyExtension(providerId, applyModelsJson(providerId, baseModels(), config), currentExtension());
+ 		if (extensionOAuthCredential && extension?.oauth?.modifyModels) {
+ 			// The extension hook is chat-only; other model types pass through untouched.
+ 			models = [
+@@ -581,9 +628,32 @@ export function composeModelProvider(
  		});
  	};
  	// Validate eagerly so registration/reload reports structural errors immediately.
@@ -2763,7 +2901,28 @@ index d1e9f7e..8d13fc9 100644
  	if (!apiKey && !oauth) throw new Error(`Provider ${providerId}: no authentication method configured.`);
  
  	const supportsBaseApi = (model: Model<Api>) => base?.getModels().some((entry) => entry.api === model.api) ?? false;
-@@ -637,12 +708,40 @@ export function composeModelProvider(
+@@ -626,9 +696,9 @@ export function composeModelProvider(
+ 		refreshModelsAuth:
+ 			extension?.refreshModels || extension?.oauth?.modifyModels ? undefined : base?.refreshModelsAuth,
+ 		refreshModels:
+-			base?.refreshModels || extension?.refreshModels || extension?.oauth?.modifyModels
++			refreshBaseModels || extension?.refreshModels || extension?.oauth?.modifyModels
+ 				? async (context) => {
+-						await base?.refreshModels?.(context);
++						await refreshBaseModels?.(context);
+ 						let refreshed: NonNullable<ProviderConfigInput["models"]> | undefined;
+ 						if (extension?.refreshModels) refreshed = await extension.refreshModels(context);
+ 						if (context.signal.aborted) return;
+@@ -637,7 +707,7 @@ export function composeModelProvider(
+ 							update: () => {
+ 								if (refreshed) {
+ 									// Validate before publishing the new synchronous list.
+-									applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), config), {
++									applyExtension(providerId, applyModelsJson(providerId, baseModels(), config), {
+ 										...extension,
+ 										models: refreshed,
+ 									});
+@@ -648,12 +718,40 @@ export function composeModelProvider(
  						});
  					}
  				: undefined,
@@ -2810,7 +2969,7 @@ index d1e9f7e..8d13fc9 100644
  		stream: (model, context, options) => streamWith(model, context, options, false),
  		streamSimple: (model, context, options) => streamWith(model, context, options, true),
  	};
-@@ -722,13 +821,14 @@ export function resolveCompatibilityRequestConfig(
+@@ -733,13 +831,14 @@ export function resolveCompatibilityRequestConfig(
  export function configuredRequestAuthStatus(
  	config: ModelsJsonProvider | undefined,
  	extension: ProviderConfigInput | undefined,
@@ -2827,7 +2986,7 @@ index d1e9f7e..8d13fc9 100644
  			: { configured: false };
  	}
 diff --git a/packages/coding-agent/src/core/resolve-config-value.ts b/packages/coding-agent/src/core/resolve-config-value.ts
-index 6d75b00..78dfe5d 100644
+index 7c2e54954c4e7896c281d2e29734b5fb60645de8..033733259b7e4ea3064259d33791446cf4eb5d39 100644
 --- a/packages/coding-agent/src/core/resolve-config-value.ts
 +++ b/packages/coding-agent/src/core/resolve-config-value.ts
 @@ -3,6 +3,7 @@
@@ -2836,7 +2995,7 @@ index 6d75b00..78dfe5d 100644
  
 +import { getProviderEnvValue, isAuthoritativeProviderEnv } from "@earendil-works/pi-ai/utils/provider-env";
  import { execSync, spawnSync } from "child_process";
- import { getShellConfig } from "../utils/shell.ts";
+ import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../utils/shell.ts";
  
 @@ -86,7 +87,7 @@ function parseConfigValueReference(config: string): ConfigValueReference {
  }
@@ -2856,7 +3015,7 @@ index 6d75b00..78dfe5d 100644
  		return executeCommand(reference.config);
  	}
  	return resolveTemplate(reference.parts, env);
-@@ -221,6 +224,8 @@ function executeCommand(commandConfig: string): string | undefined {
+@@ -223,6 +226,8 @@ function executeCommand(commandConfig: string): string | undefined {
  export function resolveConfigValueUncached(config: string, env?: Record<string, string>): string | undefined {
  	const reference = parseConfigValueReference(config);
  	if (reference.type === "command") {
@@ -2865,334 +3024,8 @@ index 6d75b00..78dfe5d 100644
  		return executeCommandUncached(reference.config);
  	}
  	return resolveTemplate(reference.parts, env);
-diff --git a/packages/coding-agent/src/index.ts b/packages/coding-agent/src/index.ts
-index 9b84fbe..95172b3 100644
---- a/packages/coding-agent/src/index.ts
-+++ b/packages/coding-agent/src/index.ts
-@@ -23,7 +23,7 @@ export {
- 	parseSkillBlock,
- 	type SessionStats,
- } from "./core/agent-session.ts";
--export { readStoredCredential } from "./core/auth-storage.ts";
-+export { type AuthStorageBackend, FileAuthStorageBackend, readStoredCredential } from "./core/auth-storage.ts";
- export type { CacheWarmingDecision, CacheWarmingStatus } from "./core/cache-warmer.ts";
- // Compaction
- export {
-@@ -235,6 +235,7 @@ export {
- 	type CredentialSynchronizationOperation,
- 	ModelRuntime,
- 	type ModelRuntimeAuthOverrides,
-+	type ModelRuntimeAuthPolicy,
- 	type ModelRuntimeFactory,
- } from "./core/model-runtime.ts";
- export type {
-diff --git a/packages/coding-agent/src/main.ts b/packages/coding-agent/src/main.ts
-index 2227739..14b28ae 100644
---- a/packages/coding-agent/src/main.ts
-+++ b/packages/coding-agent/src/main.ts
-@@ -5,18 +5,12 @@
-  * createAgentSession() options. The SDK does the heavy lifting.
-  */
- 
--import { join } from "node:path";
- import { createInterface } from "node:readline";
- import { type ImageContent, modelsAreEqual } from "@earendil-works/pi-ai";
- import { setCapabilityOverrides } from "@earendil-works/pi-tui";
- import chalk from "chalk";
- import { type Args, type Mode, normalizeSessionName, parseArgs, printHelp } from "./cli/args.ts";
--import {
--	type AuthCheckResult,
--	checkProviderAuth,
--	createAuthCheckModelRuntime,
--	getProviderCredential,
--} from "./cli/auth-check.ts";
-+import { type AuthCheckResult, checkProviderAuth, getProviderCredential } from "./cli/auth-check.ts";
- import {
- 	type AuthCommand,
- 	AuthCommandError,
-@@ -42,7 +36,6 @@ import {
- 	createAgentSessionServices,
- } from "./core/agent-session-services.ts";
- import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
--import { AuthStorage, ReadOnlyAuthStorage } from "./core/auth-storage.ts";
- import { exportFromFile } from "./core/export-html/index.ts";
- import type { ExtensionCommandContext, InlineExtension } from "./core/extensions/types.ts";
- import { applyHttpProxySettings, configureHttpDispatcher } from "./core/http-dispatcher.ts";
-@@ -181,11 +174,14 @@ async function runAuthCommand(
- 		let result: AuthCheckResult;
- 		let credential: string | undefined;
- 		try {
--			const credentials = command.noRefresh ? new ReadOnlyAuthStorage() : AuthStorage.create();
--			const modelRuntime = await createAuthCheckModelRuntime(credentials, createModelRuntime);
-+			const modelRuntime = await createModelRuntime({
-+				readOnlyCredentials: command.noRefresh,
-+				allowModelNetwork: false,
-+				refreshOnCreate: false,
-+			});
- 			result = await checkProviderAuth(parsed, modelRuntime, { refresh: !command.noRefresh });
- 			if (command.credentials && result.status === "ready") {
--				credential = await getProviderCredential(result.provider, modelRuntime, credentials, {
-+				credential = await getProviderCredential(result.provider, modelRuntime, {
- 					refresh: !command.noRefresh,
- 				});
- 				if (!credential) {
-@@ -572,6 +568,8 @@ async function promptForMissingSessionCwd(
- }
- 
- export interface MainOptions {
-+	/** Application checkpoint before external model-message admission. */
-+	beforeExternalMessage?: () => Promise<void>;
- 	/** Return false to cancel ordinary interactive quit while the TUI remains available. */
- 	beforeInteractiveQuit?: (context: ExtensionCommandContext, signal: AbortSignal) => Promise<boolean>;
- 	/** Application identity shown by --version and the TUI; internal Pi version stays unchanged. */
-@@ -786,8 +784,6 @@ export async function main(args: string[], options?: MainOptions) {
- 		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
- 		const managedModelRuntime = options?.createModelRuntime
- 			? await options.createModelRuntime({
--					authPath: join(agentDir, "auth.json"),
--					modelsPath: join(agentDir, "models.json"),
- 					signal: AbortSignal.timeout(15_000),
- 				})
- 			: undefined;
-@@ -1004,10 +1000,11 @@ export async function main(args: string[], options?: MainOptions) {
- 
- 	if (appMode === "rpc") {
- 		printTimings();
--		await runRpcMode(runtime);
-+		await runRpcMode(runtime, { beforeExternalMessage: options?.beforeExternalMessage });
- 	} else if (appMode === "interactive") {
- 		const interactiveMode = new InteractiveMode(runtime, {
- 			beforeInteractiveQuit: options?.beforeInteractiveQuit,
-+			beforeExternalMessage: options?.beforeExternalMessage,
- 			displayVersion: options?.displayVersion,
- 			migratedProviders,
- 			startupDiagnostics,
-@@ -1044,6 +1041,7 @@ export async function main(args: string[], options?: MainOptions) {
- 		printTimings();
- 		const exitCode = await runPrintMode(runtime, {
- 			mode: toPrintOutputMode(appMode),
-+			beforeExternalMessage: options?.beforeExternalMessage,
- 			messages: parsed.messages,
- 			initialMessage,
- 			initialImages,
-diff --git a/packages/coding-agent/src/modes/external-input.ts b/packages/coding-agent/src/modes/external-input.ts
-new file mode 100644
-index 0000000..b6f71fa
---- /dev/null
-+++ b/packages/coding-agent/src/modes/external-input.ts
-@@ -0,0 +1,16 @@
-+import type { AgentSession } from "../core/agent-session.ts";
-+
-+/** Native command lookup shared by external adapters; never called by queue drains. */
-+export function isRegisteredCommand(session: AgentSession, text: string): boolean {
-+	if (!text.startsWith("/")) return false;
-+	const space = text.indexOf(" ");
-+	return !!session.extensionRunner.getCommand(space === -1 ? text.slice(1) : text.slice(1, space));
-+}
-+
-+export async function beforeExternalInput(
-+	session: AgentSession,
-+	text: string,
-+	checkpoint: (() => Promise<void>) | undefined,
-+): Promise<void> {
-+	if (checkpoint && !isRegisteredCommand(session, text)) await checkpoint();
-+}
-diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index f1d02c9..ccc12fc 100644
---- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-+++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -426,6 +426,7 @@ function formatLoginProviderCompletionDescription(provider: LoginProviderComplet
-  * Options for InteractiveMode initialization.
-  */
- export interface InteractiveModeOptions {
-+	beforeExternalMessage?: () => Promise<void>;
- 	/** Return false to cancel ordinary quit. Signals abort this hook and continue shutdown. */
- 	beforeInteractiveQuit?: (context: ExtensionCommandContext, signal: AbortSignal) => Promise<boolean>;
- 	/** Application identity for the header only; does not affect update or changelog comparisons. */
-@@ -1122,11 +1123,11 @@ export class InteractiveMode {
- 
- 		// Enable the remaining input handlers only after managed-tool setup completes.
- 		this.setupKeyHandlers();
--		this.setupEditorSubmitHandler();
- 		this.ui.requestRender();
- 
--		// Initialize extensions first so resources are shown before messages
-+		// Keep startup submission guarded until session_start establishes application state.
- 		await this.rebindCurrentSession();
-+		this.setupEditorSubmitHandler();
- 
- 		// Render initial messages AFTER showing loaded resources
- 		this.renderInitialMessages();
-@@ -1257,7 +1258,7 @@ export class InteractiveMode {
- 		void this.maybeWarnAboutAnthropicSubscriptionAuth();
- 
- 		// Process initial messages
--		if (initialMessage) {
-+		if (initialMessage && (await this.acceptExternalInput(initialMessage, initialImages))) {
- 			try {
- 				await this.session.prompt(initialMessage, { images: initialImages });
- 			} catch (error: unknown) {
-@@ -1268,6 +1269,7 @@ export class InteractiveMode {
- 
- 		if (initialMessages) {
- 			for (const message of initialMessages) {
-+				if (!(await this.acceptExternalInput(message))) break;
- 				try {
- 					await this.session.prompt(message);
- 				} catch (error: unknown) {
-@@ -3426,6 +3428,8 @@ export class InteractiveMode {
- 				}
- 			}
- 
-+			if (!(await this.acceptExternalInput(text))) return;
-+
- 			// Queue input during compaction (extension commands execute immediately)
- 			if (this.session.isCompacting) {
- 				if (this.isExtensionCommand(text)) {
-@@ -4400,7 +4404,8 @@ export class InteractiveMode {
- 			this.beforeQuitController = controller;
- 			try {
- 				const proceed = await this.options.beforeInteractiveQuit(
--					this.session.extensionRunner.createCommandContext(), controller.signal,
-+					this.session.extensionRunner.createCommandContext(),
-+					controller.signal,
- 				);
- 				if (controller.signal.aborted || this.isShuttingDown) return;
- 				if (!proceed) {
-@@ -4603,6 +4608,8 @@ export class InteractiveMode {
- 		const text = (this.editor.getExpandedText?.() ?? this.editor.getText()).trim();
- 		if (!text) return;
- 
-+		if ((this.session.isCompacting || this.session.isStreaming) && !(await this.acceptExternalInput(text))) return;
-+
- 		// Queue input during compaction (extension commands execute immediately)
- 		if (this.session.isCompacting) {
- 			if (this.isExtensionCommand(text)) {
-@@ -4897,6 +4904,28 @@ export class InteractiveMode {
- 		this.showStatus("Queued message for after compaction");
- 	}
- 
-+	private async acceptExternalInput(text: string, images?: ImageContent[]): Promise<boolean> {
-+		if (!this.options.beforeExternalMessage || this.isExtensionCommand(text)) return true;
-+		try {
-+			await this.options.beforeExternalMessage();
-+			return true;
-+		} catch (error) {
-+			// Editor attachments are ordinary paths; initial CLI images use the same
-+			// attachment representation as clipboard images when restored for editing.
-+			const attachments = (images ?? []).map((image) => {
-+				const extension = extensionForImageMimeType(image.mimeType) ?? "png";
-+				const file = path.join(os.tmpdir(), `pi-input-${crypto.randomUUID()}.${extension}`);
-+				fs.writeFileSync(file, Buffer.from(image.data, "base64"), { mode: 0o600, flag: "wx" });
-+				return file;
-+			});
-+			const restored = [text, ...attachments].join("\n");
-+			this.editor.setText(restored);
-+			this.editor.addToHistory?.(restored);
-+			this.showError(error instanceof Error ? error.message : "Input checkpoint failed");
-+			return false;
-+		}
-+	}
-+
- 	private isExtensionCommand(text: string): boolean {
- 		if (!text.startsWith("/")) return false;
- 
-@@ -5917,6 +5946,7 @@ export class InteractiveMode {
- 	private getLoginProviderOptions(authType?: "oauth" | "api_key"): AuthSelectorProvider[] {
- 		const options: AuthSelectorProvider[] = [];
- 		for (const provider of this.session.modelRuntime.getProviders()) {
-+			if (!this.session.modelRuntime.canManageCredentials(provider.id)) continue;
- 			const authStatus = this.session.modelRuntime.getProviderAuthStatus(provider.id);
- 			const status = authStatus.configured
- 				? {
-@@ -5951,6 +5981,7 @@ export class InteractiveMode {
- 
- 	private async getLogoutProviderOptions(): Promise<AuthSelectorProvider[]> {
- 		return (await this.session.modelRuntime.listCredentials({ signal: AbortSignal.timeout(15_000) }))
-+			.filter(({ providerId }) => this.session.modelRuntime.canManageCredentials(providerId))
- 			.map(({ providerId, type }) => {
- 				const provider = this.session.modelRuntime.getProvider(providerId);
- 				return {
-diff --git a/packages/coding-agent/src/modes/print-mode.ts b/packages/coding-agent/src/modes/print-mode.ts
-index 6b932ac..9759eeb 100644
---- a/packages/coding-agent/src/modes/print-mode.ts
-+++ b/packages/coding-agent/src/modes/print-mode.ts
-@@ -10,12 +10,14 @@ import type { AssistantMessage, ImageContent } from "@earendil-works/pi-ai";
- import type { AgentSessionRuntime } from "../core/agent-session-runtime.ts";
- import { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } from "../core/output-guard.ts";
- import { killTrackedDetachedChildren } from "../utils/shell.ts";
-+import { beforeExternalInput } from "./external-input.ts";
- import { toJsonEvent } from "./json-event.ts";
- 
- /**
-  * Options for print mode.
-  */
- export interface PrintModeOptions {
-+	beforeExternalMessage?: () => Promise<void>;
- 	/** Output mode: "text" for final response only, "json" for all events */
- 	mode: "text" | "json";
- 	/** Array of additional prompts to send after initialMessage */
-@@ -129,10 +131,12 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
- 		await rebindSession();
- 
- 		if (initialMessage) {
-+			await beforeExternalInput(session, initialMessage, options.beforeExternalMessage);
- 			await session.prompt(initialMessage, { images: initialImages });
- 		}
- 
- 		for (const message of messages) {
-+			await beforeExternalInput(session, message, options.beforeExternalMessage);
- 			await session.prompt(message);
- 		}
- 
-diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-index 8978ecc..9215a66 100644
---- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-+++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
-@@ -26,6 +26,7 @@ import {
- 	writeRawStdout,
- } from "../../core/output-guard.ts";
- import { killTrackedDetachedChildren } from "../../utils/shell.ts";
-+import { beforeExternalInput } from "../external-input.ts";
- import { type Theme, theme } from "../interactive/theme/theme.ts";
- import { toJsonEvent } from "../json-event.ts";
- import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.ts";
-@@ -51,7 +52,10 @@ export type {
-  * Run in RPC mode.
-  * Listens for JSON commands on stdin, outputs events and responses on stdout.
-  */
--export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<never> {
-+export async function runRpcMode(
-+	runtimeHost: AgentSessionRuntime,
-+	options: { beforeExternalMessage?: () => Promise<void> } = {},
-+): Promise<never> {
- 	takeOverStdout();
- 	let session = runtimeHost.session;
- 	let unsubscribe: (() => void) | undefined;
-@@ -392,6 +396,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
- 			// =================================================================
- 
- 			case "prompt": {
-+				await beforeExternalInput(session, command.message, options.beforeExternalMessage);
- 				// Start prompt handling immediately, but emit the authoritative response only after
- 				// prompt preflight succeeds. Queued and immediately handled prompts also count as success.
- 				let preflightSucceeded = false;
-@@ -414,11 +419,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
- 			}
- 
- 			case "steer": {
-+				await beforeExternalInput(session, command.message, options.beforeExternalMessage);
- 				const disposition = await session.steer(command.message, command.images, { source: "rpc" });
- 				return success(id, "steer", { disposition });
- 			}
- 
- 			case "follow_up": {
-+				await beforeExternalInput(session, command.message, options.beforeExternalMessage);
- 				const disposition = await session.followUp(command.message, command.images, { source: "rpc" });
- 				return success(id, "follow_up", { disposition });
- 			}
 diff --git a/packages/coding-agent/test/auth-check.test.ts b/packages/coding-agent/test/auth-check.test.ts
-index 49bd9d4..283f53b 100644
+index 5f1ce6327975dd41a546ed049a2cca38114aeeed..283f53be02fed1ddd9f6dd005991efe7a749a6f2 100644
 --- a/packages/coding-agent/test/auth-check.test.ts
 +++ b/packages/coding-agent/test/auth-check.test.ts
 @@ -57,9 +57,7 @@ describe("auth check command", () => {
@@ -3217,16 +3050,75 @@ index 49bd9d4..283f53b 100644
  		expect(refresh).not.toHaveBeenCalled();
  	});
  
+@@ -165,7 +161,15 @@ describe("auth check command", () => {
+ 	});
+ 
+ 	test("creates an auth-check runtime without catalog storage", async () => {
+-		const runtime = await createAuthCheckModelRuntime(AuthStorage.inMemory());
++		const createModelRuntime = vi.fn(ModelRuntime.create);
++		const runtime = await createAuthCheckModelRuntime(AuthStorage.inMemory(), createModelRuntime);
+ 		expect(runtime.getProvider("openai")).toBeDefined();
++		expect(createModelRuntime).toHaveBeenCalledOnce();
++		expect(createModelRuntime).toHaveBeenCalledWith(
++			expect.objectContaining({
++				allowModelNetwork: false,
++				refreshOnCreate: false,
++			}),
++		);
+ 	});
+ });
+diff --git a/packages/coding-agent/test/auth-login.test.ts b/packages/coding-agent/test/auth-login.test.ts
+index 77d73f324f97bc232fdf12a522cd51284c19a9ac..80fa359f51a349334719d07a3f93231b0c10e932 100644
+--- a/packages/coding-agent/test/auth-login.test.ts
++++ b/packages/coding-agent/test/auth-login.test.ts
+@@ -1,4 +1,4 @@
+-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
++import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { InMemoryModelsStore, type Model, type Provider } from "@earendil-works/pi-ai";
+@@ -458,6 +458,29 @@ describe("pi auth login", () => {
+ 		}
+ 	});
+ 
++	test("leaves MCP configuration untouched when the embedding owns connections", async () => {
++		const agentDir = mkdtempSync(join(tmpdir(), "pi-auth-login-"));
++		try {
++			const { modelRuntime, credentials } = await setup({ apiKey: bothMethods.apiKey }, "radius");
++			const terminal = scriptedTerminal(["key"]);
++			expect(
++				await runAuthLogin(["radius"], {
++					modelRuntime,
++					terminal,
++					agentDir,
++					cwd: agentDir,
++					getDeviceId: () => "device",
++					signal: new AbortController().signal,
++					configureMcp: false,
++				}),
++			).toBe(0);
++			expect(await credentials.read("radius")).toMatchObject({ type: "api_key", key: "key" });
++			expect(existsSync(join(agentDir, "mcp.json"))).toBe(false);
++			expect(terminal.lines.some((line) => line.includes("MCP server"))).toBe(false);
++		} finally {
++			rmSync(agentDir, { recursive: true, force: true });
++		}
++	});
+ 	test("configures the Radius MCP server without asking, once", async () => {
+ 		const agentDir = mkdtempSync(join(tmpdir(), "pi-auth-login-"));
+ 		try {
 diff --git a/packages/coding-agent/test/authoritative-model-runtime.test.ts b/packages/coding-agent/test/authoritative-model-runtime.test.ts
 new file mode 100644
-index 0000000..87cf139
+index 0000000000000000000000000000000000000000..cf44db540e9ee2e59ce09695c31c8b3db412f083
 --- /dev/null
 +++ b/packages/coding-agent/test/authoritative-model-runtime.test.ts
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,239 @@
 +import { type CredentialStore, InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 +import { afterEach, describe, expect, test, vi } from "vitest";
 +import { parseArgs } from "../src/cli/args.ts";
 +import { getProviderCredential } from "../src/cli/auth-check.ts";
++import { runAuthLogin } from "../src/cli/auth-login.ts";
++import { runAuthLogout } from "../src/cli/auth-logout.ts";
 +import { resolveCredentialForPrint } from "../src/cli/credential-print.ts";
 +import { ModelRuntime } from "../src/core/model-runtime.ts";
 +
@@ -3358,11 +3250,39 @@ index 0000000..87cf139
 +				signal: new AbortController().signal,
 +				prompt,
 +				notify: vi.fn(),
-+				openUrl: vi.fn(),
 +			}),
 +		).rejects.toThrow(/administrator-managed/);
 +		await expect(result.logout("custom")).rejects.toThrow(/administrator-managed/);
 +		expect(prompt).not.toHaveBeenCalled();
++	});
++	test("native login and logout reject administrator-owned providers before interaction or store access", async () => {
++		const credentials = new InMemoryCredentialStore();
++		const result = await runtime({ custom: provider({ apiKey: "managed" }) }, {}, [], credentials);
++		const read = vi.spyOn(credentials, "read");
++		const list = vi.spyOn(credentials, "list");
++		const terminal = {
++			interactive: true,
++			write: vi.fn(),
++			error: vi.fn(),
++			question: vi.fn(),
++			secret: vi.fn(),
++			openUrl: vi.fn(),
++		};
++		const options = {
++			modelRuntime: result,
++			terminal,
++			agentDir: "/unused",
++			cwd: "/unused",
++			getDeviceId: vi.fn(() => "unused"),
++			signal: new AbortController().signal,
++			configureMcp: false,
++		};
++		expect(await runAuthLogin(["custom"], options)).toBe(1);
++		expect(await runAuthLogout(["custom"], options)).toBe(1);
++		expect(terminal.error).toHaveBeenCalledWith("Provider custom is administrator-managed");
++		for (const operation of [read, list, terminal.question, terminal.secret, terminal.openUrl, options.getDeviceId]) {
++			expect(operation).not.toHaveBeenCalled();
++		}
 +	});
 +});
 +
@@ -3432,29 +3352,9 @@ index 0000000..87cf139
 +		expect(modify).not.toHaveBeenCalled();
 +	});
 +});
-diff --git a/packages/coding-agent/test/interactive-mode-startup-input.test.ts b/packages/coding-agent/test/interactive-mode-startup-input.test.ts
-index 28a0f48..d07d929 100644
---- a/packages/coding-agent/test/interactive-mode-startup-input.test.ts
-+++ b/packages/coding-agent/test/interactive-mode-startup-input.test.ts
-@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
- import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
- 
- type SubmitContext = {
-+	acceptExternalInput: (text: string) => Promise<boolean>;
- 	defaultEditor: { onSubmit?: (text: string) => void };
- 	editor: {
- 		addToHistory?: (text: string) => void;
-@@ -38,6 +39,7 @@ const interactiveModePrototype = InteractiveMode.prototype as unknown as Interac
- 
- function createSubmitContext(): SubmitContext {
- 	return {
-+		acceptExternalInput: async () => true,
- 		defaultEditor: {},
- 		editor: {
- 			addToHistory: vi.fn(),
 diff --git a/packages/coding-agent/test/managed-auth-storage.test.ts b/packages/coding-agent/test/managed-auth-storage.test.ts
 new file mode 100644
-index 0000000..8b7571a
+index 0000000000000000000000000000000000000000..8b7571aeb499138a7e60d056fa5aa798ee19fa50
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-auth-storage.test.ts
 @@ -0,0 +1,49 @@
@@ -3507,284 +3407,291 @@ index 0000000..8b7571a
 +		await expect(backend.withLockAsync(async () => ({ result: undefined }))).rejects.toThrow(/bounds/);
 +	});
 +});
-diff --git a/packages/coding-agent/test/managed-external-input.test.ts b/packages/coding-agent/test/managed-external-input.test.ts
+diff --git a/packages/coding-agent/test/managed-model-runtime.test.ts b/packages/coding-agent/test/managed-model-runtime.test.ts
 new file mode 100644
-index 0000000..a9d179b
+index 0000000000000000000000000000000000000000..cca89b3c0bed1b4f6486d4e69f9dd2ce4c8614b6
 --- /dev/null
-+++ b/packages/coding-agent/test/managed-external-input.test.ts
-@@ -0,0 +1,102 @@
-+import { readFileSync, unlinkSync } from "node:fs";
-+import { describe, expect, it, vi } from "vitest";
-+import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
++++ b/packages/coding-agent/test/managed-model-runtime.test.ts
+@@ -0,0 +1,282 @@
++import { mkdirSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { type AnyModel, InMemoryModelsStore } from "@earendil-works/pi-ai";
++import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
++import { AuthStorage } from "../src/core/auth-storage.ts";
++import { resolveCliModel } from "../src/core/model-resolver.ts";
++import { ModelRuntime } from "../src/core/model-runtime.ts";
 +
-+// These contexts exercise the real native adapters without opening a terminal.
-+function mode(state = "idle", checkpoint = vi.fn(async () => {})) {
-+	const text = "message\n/attachment.png";
-+	const session = {
-+		isCompacting: state === "compacting",
-+		isStreaming: state === "streaming",
-+		isBashRunning: false,
-+		prompt: vi.fn(async () => {}),
-+		extensionRunner: { getCommand: (name: string) => (name === "sandbox" ? {} : undefined) },
-+	};
-+	const editor = {
-+		onSubmit: undefined as ((text: string) => Promise<void>) | undefined,
-+		getText: () => text,
-+		setText: vi.fn(),
-+		addToHistory: vi.fn(),
-+	};
-+	const instance = Object.assign(Object.create(InteractiveMode.prototype), {
-+		runtimeHost: { session },
-+		options: { beforeExternalMessage: checkpoint },
-+		defaultEditor: editor,
-+		editor,
-+		pendingUserInputs: [],
-+		compactionQueuedMessages: [],
-+		showError: vi.fn(),
-+		showStatus: vi.fn(),
-+		flushPendingBashComponents: vi.fn(),
-+		updatePendingMessagesDisplay: vi.fn(),
-+		ui: { requestRender: vi.fn() },
-+		handleBashCommand: vi.fn(async () => {}),
-+		updateEditorBorderColor: vi.fn(),
-+	});
-+	instance.setupEditorSubmitHandler();
-+	return { instance, session, editor, checkpoint, text };
-+}
++describe("configured-only model runtime", () => {
++	let tempDir: string;
++	let modelsPath: string;
 +
-+describe("TUI external input checkpoint", () => {
-+	it.each(["idle", "streaming", "compacting"])(
-+		"rejects %s input before any queue and restores text/attachments",
-+		async (state) => {
-+			const { instance, session, editor, text } = mode(
-+				state,
-+				vi.fn(async () => {
-+					throw new Error("offline");
-+				}),
-+			);
-+			await editor.onSubmit!(text);
-+			expect(instance.pendingUserInputs).toEqual([]);
-+			expect(instance.compactionQueuedMessages).toEqual([]);
-+			expect(session.prompt).not.toHaveBeenCalled();
-+			expect(editor.setText).toHaveBeenCalledWith(text);
-+			expect(editor.addToHistory).toHaveBeenCalledWith(text);
-+			expect(instance.showError).toHaveBeenCalledWith("offline");
-+		},
-+	);
-+	it.each(["idle", "streaming", "compacting"])("checks Alt+Enter once in %s", async (state) => {
-+		const { instance, checkpoint } = mode(state);
-+		await instance.handleFollowUp();
-+		await Promise.resolve();
-+		expect(checkpoint).toHaveBeenCalledOnce();
++	beforeEach(() => {
++		tempDir = join(tmpdir(), `pi-managed-models-${Date.now()}-${Math.random().toString(36).slice(2)}`);
++		mkdirSync(tempDir, { recursive: true });
++		modelsPath = join(tempDir, "models.json");
 +	});
-+	it.each(["idle", "streaming", "compacting"])("registered commands bypass failure in %s", async (state) => {
-+		const { editor, checkpoint } = mode(
-+			state,
-+			vi.fn(async () => {
-+				throw new Error("offline");
-+			}),
-+		);
-+		await editor.onSubmit!("/sandbox");
-+		expect(checkpoint).not.toHaveBeenCalled();
-+	});
-+	it("human shell commands bypass the checkpoint", async () => {
-+		const { editor, checkpoint, instance } = mode("idle");
-+		await editor.onSubmit!("!pwd");
-+		expect(checkpoint).not.toHaveBeenCalled();
-+		expect(instance.handleBashCommand).toHaveBeenCalledWith("pwd", false);
-+	});
-+	it("restores rejected initial images as ordinary editable attachments", async () => {
-+		const { instance, editor } = mode(
-+			"idle",
-+			vi.fn(async () => {
-+				throw new Error("offline");
-+			}),
-+		);
-+		expect(
-+			await instance.acceptExternalInput("initial", [
-+				{ type: "image", mimeType: "image/png", data: Buffer.from("image bytes").toString("base64") },
-+			]),
-+		).toBe(false);
-+		const restored = editor.setText.mock.calls[0]![0] as string;
-+		const file = restored.split("\n")[1]!;
-+		try {
-+			expect(readFileSync(file, "utf8")).toBe("image bytes");
-+		} finally {
-+			unlinkSync(file);
-+		}
-+		expect(restored.startsWith("initial\n")).toBe(true);
-+	});
-+});
-diff --git a/packages/coding-agent/test/managed-main.test.ts b/packages/coding-agent/test/managed-main.test.ts
-index 04def0a..582b311 100644
---- a/packages/coding-agent/test/managed-main.test.ts
-+++ b/packages/coding-agent/test/managed-main.test.ts
-@@ -59,8 +59,7 @@ describe("managed main runtime injection", () => {
- 			).rejects.toBe(failure);
- 			expect(createModelRuntime).toHaveBeenCalledExactlyOnceWith(
- 				expect.objectContaining({
--					authPath: join(agentDir, "auth.json"),
--					modelsPath: join(agentDir, "models.json"),
-+					signal: expect.any(AbortSignal),
- 				}),
- 			);
- 		},
-diff --git a/packages/coding-agent/test/print-mode.test.ts b/packages/coding-agent/test/print-mode.test.ts
-index be41adb..c4b0ab4 100644
---- a/packages/coding-agent/test/print-mode.test.ts
-+++ b/packages/coding-agent/test/print-mode.test.ts
-@@ -6,6 +6,7 @@ import { runPrintMode } from "../src/modes/print-mode.ts";
- type EmitEvent = SessionShutdownEvent;
- 
- type FakeExtensionRunner = {
-+	getCommand: (name: string) => unknown;
- 	hasHandlers: (eventType: string) => boolean;
- 	emit: ReturnType<typeof vi.fn<(event: EmitEvent) => Promise<void>>>;
- };
-@@ -57,6 +58,7 @@ function createAssistantMessage(options?: {
- 
- function createRuntimeHost(assistantMessage: AssistantMessage): FakeRuntimeHost {
- 	const extensionRunner: FakeExtensionRunner = {
-+		getCommand: (name) => (name === "sandbox" ? {} : undefined),
- 		hasHandlers: (eventType: string) => eventType === "session_shutdown",
- 		emit: vi.fn(async () => {}),
- 	};
-@@ -153,3 +155,38 @@ describe("runPrintMode", () => {
- 		expect(errorSpy).toHaveBeenCalled();
- 	});
- });
 +
-+describe("print external input checkpoint", () => {
-+	it("checks every model message, preserves images and bypasses registered commands", async () => {
-+		const host = createRuntimeHost(createAssistantMessage());
-+		const checkpoint = vi.fn(async () => {});
-+		const images: ImageContent[] = [{ type: "image", mimeType: "image/png", data: "aGVsbG8=" }];
-+		expect(
-+			await runPrintMode(host as unknown as Parameters<typeof runPrintMode>[0], {
-+				mode: "json",
-+				initialMessage: "initial",
-+				initialImages: images,
-+				messages: ["/sandbox", "next"],
-+				beforeExternalMessage: checkpoint,
-+			}),
-+		).toBe(0);
-+		expect(checkpoint).toHaveBeenCalledTimes(2);
-+		expect(host.session.prompt).toHaveBeenNthCalledWith(1, "initial", { images });
-+		expect(host.session.prompt).toHaveBeenNthCalledWith(2, "/sandbox");
++	afterEach(() => {
++		vi.restoreAllMocks();
++		vi.unstubAllEnvs();
++		rmSync(tempDir, { recursive: true, force: true });
 +	});
-+	it("returns failure without accepting a prompt when the checkpoint rejects", async () => {
-+		const host = createRuntimeHost(createAssistantMessage());
-+		vi.spyOn(console, "error").mockImplementation(() => {});
-+		expect(
-+			await runPrintMode(host as unknown as Parameters<typeof runPrintMode>[0], {
-+				mode: "text",
-+				initialMessage: "rejected",
-+				beforeExternalMessage: async () => {
-+					throw new Error("audit unavailable");
++
++	async function createRuntime(modelsStore = new InMemoryModelsStore()): Promise<ModelRuntime> {
++		return ModelRuntime.create({
++			credentials: AuthStorage.inMemory({ openai: { type: "api_key", key: "test-key" } }),
++			modelsPath,
++			modelsStore,
++			allowModelNetwork: false,
++			refreshOnCreate: false,
++			includeBuiltinCatalog: false,
++		});
++	}
++
++	test("exposes only explicitly configured providers and models", async () => {
++		writeFileSync(
++			modelsPath,
++			JSON.stringify({
++				$schema: "https://pi.dev/schemas/models.json",
++				providers: {
++					openai: {
++						api: "openai-responses",
++						baseUrl: "https://api.openai.com/v1",
++						models: [{ id: "managed-model" }],
++					},
 +				},
 +			}),
-+		).toBe(1);
-+		expect(host.session.prompt).not.toHaveBeenCalled();
-+		expect(host.dispose).toHaveBeenCalledOnce();
-+	});
-+});
-diff --git a/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts b/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts
-index 18c4064..b3fba98 100644
---- a/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts
-+++ b/packages/coding-agent/test/rpc-prompt-response-semantics.test.ts
-@@ -160,18 +160,32 @@ async function createRuntimeHost(options: {
- 	};
- }
- 
--async function startRpcMode(options: Parameters<typeof createRuntimeHost>[0]): Promise<{
-+async function startRpcMode(
-+	options: Parameters<typeof createRuntimeHost>[0] & { beforeExternalMessage?: () => Promise<void> },
-+): Promise<{
- 	lineHandler: (line: string) => void;
- 	cleanup: () => Promise<void>;
- }> {
- 	rpcIo.outputLines = [];
- 	rpcIo.lineHandler = undefined;
- 
-+	const previousSignals = new Map(["SIGTERM", "SIGHUP"].map((event) => [event, new Set(process.listeners(event))]));
-+	const previousEnd = new Set(process.stdin.listeners("end"));
- 	const { runtimeHost, cleanup } = await createRuntimeHost(options);
--	void runRpcMode(runtimeHost);
-+	void runRpcMode(runtimeHost, { beforeExternalMessage: options.beforeExternalMessage });
- 	await vi.waitFor(() => expect(rpcIo.lineHandler).toBeDefined());
- 
--	return { lineHandler: rpcIo.lineHandler!, cleanup };
-+	return {
-+		lineHandler: rpcIo.lineHandler!,
-+		cleanup: async () => {
-+			await cleanup();
-+			for (const [event, previous] of previousSignals)
-+				for (const listener of process.listeners(event))
-+					if (!previous.has(listener)) process.removeListener(event, listener);
-+			for (const listener of process.stdin.listeners("end"))
-+				if (!previousEnd.has(listener)) process.stdin.removeListener("end", listener);
-+		},
-+	};
- }
- 
- describe("RPC prompt response semantics", () => {
-@@ -450,3 +464,59 @@ describe("RPC prompt response semantics", () => {
- 		}
- 	});
- });
++		);
 +
-+describe("RPC external input checkpoint", () => {
-+	it.each(["prompt", "steer", "follow_up"])(
-+		"rejects %s through the normal response and permits a later retry",
-+		async (type) => {
-+			const checkpoint = vi.fn().mockRejectedValueOnce(new Error("audit unavailable")).mockResolvedValue(undefined);
-+			const { lineHandler, cleanup } = await startRpcMode({
-+				withAuth: true,
-+				responseDelayMs: 0,
-+				beforeExternalMessage: checkpoint,
-+			});
-+			try {
-+				lineHandler(JSON.stringify({ id: "rejected", type, message: "hello" }));
-+				await vi.waitFor(() =>
-+					expect(parseOutputLines(rpcIo.outputLines)).toContainEqual(
-+						expect.objectContaining({ id: "rejected", success: false, error: "audit unavailable" }),
-+					),
-+				);
-+				expect(parseOutputLines(rpcIo.outputLines).some((event) => event.type === "agent_start")).toBe(false);
-+				lineHandler(JSON.stringify({ id: "retry", type, message: "hello" }));
-+				await vi.waitFor(() => expect(checkpoint).toHaveBeenCalledTimes(2));
-+			} finally {
-+				await cleanup();
-+			}
-+		},
-+	);
-+	it.each(["prompt", "steer", "follow_up"])(
-+		"preserves native %s registered-command behavior without checkpointing",
-+		async (type) => {
-+			const command = vi.fn(async () => {});
-+			const checkpoint = vi.fn().mockRejectedValue(new Error("audit unavailable"));
-+			const { lineHandler, cleanup } = await startRpcMode({
-+				withAuth: true,
-+				responseDelayMs: 0,
-+				beforeExternalMessage: checkpoint,
-+				extensionsResult: await createTestExtensionsResult([
-+					(pi) => {
-+						pi.registerCommand("sandbox", { description: "diagnostic", handler: command });
++		const runtime = await createRuntime();
++
++		expect(runtime.getError()).toBeUndefined();
++		expect(runtime.getModels().map((model) => `${model.provider}/${model.id}`)).toEqual(["openai/managed-model"]);
++		expect(runtime.getAllModels()).toEqual(runtime.getModels());
++		expect(runtime.getModelsOfType("image")).toEqual([]);
++		expect(runtime.getModelsOfType("classifier")).toEqual([]);
++		expect(runtime.getProvider("openai")).toBeDefined();
++		expect(runtime.getProvider("anthropic")).toBeUndefined();
++		await expect(runtime.getAuth("openai")).resolves.toMatchObject({ auth: { apiKey: "test-key" } });
++		await expect(runtime.getAllAvailable()).resolves.toEqual(runtime.getModels());
++		await runtime.refresh({ allowNetwork: false });
++		expect(runtime.getAllModels().map((model) => model.id)).toEqual(["managed-model"]);
++		writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
++		await runtime.refresh({ allowNetwork: false, providers: ["openai", "anthropic"] });
++		expect(runtime.getAllModels()).toEqual([]);
++		expect(runtime.getProviders()).toEqual([]);
++	});
++
++	test("does not restore a built-in provider after configured composition fails", async () => {
++		writeFileSync(modelsPath, JSON.stringify({ providers: { openai: { models: [{ id: "missing-api-and-url" }] } } }));
++
++		const runtime = await createRuntime();
++
++		expect(runtime.getError()).toContain('Provider "openai"');
++		expect(runtime.getProvider("openai")).toBeUndefined();
++		expect(runtime.getModels()).toEqual([]);
++	});
++
++	test("resolves duplicate configured IDs by credentials or explicit provider without reviving catalogs", async () => {
++		writeFileSync(
++			modelsPath,
++			JSON.stringify({
++				providers: Object.fromEntries(
++					["alpha", "beta"].map((provider) => [
++						provider,
++						{
++							api: "openai-completions",
++							baseUrl: `https://${provider}.invalid/v1`,
++							models: [{ id: "shared-model" }],
++						},
++					]),
++				),
++			}),
++		);
++		const credentials = AuthStorage.inMemory({ alpha: { type: "api_key", key: "alpha-key" } });
++		const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected catalog request"));
++		const runtime = await ModelRuntime.create({
++			credentials,
++			modelsPath,
++			modelsStore: new InMemoryModelsStore(),
++			includeBuiltinCatalog: false,
++			allowModelNetwork: false,
++			refreshOnCreate: false,
++		});
++		const select = (cliModel: string, options = {}) =>
++			resolveCliModel({ modelRuntime: runtime, cliModel, ...options });
++		expect(runtime.getError()).toBeUndefined();
++		await runtime.getAvailable();
++		expect(select("shared-model").model?.provider).toBe("alpha");
++		expect(select("shared-model", { inlineApiKey: true }).error).toContain("ambiguous");
++		expect(select("beta/shared-model").model?.provider).toBe("beta");
++		expect(select("shared-model", { cliProvider: "beta", inlineApiKey: true }).model?.provider).toBe("beta");
++		await runtime.setRuntimeApiKey("beta", "beta-key");
++		expect(select("shared-model").error).toContain("ambiguous");
++		expect(select("alpha/shared-model").model?.provider).toBe("alpha");
++		expect(select("shared-model", { cliProvider: "beta" }).model?.provider).toBe("beta");
++		await expect(runtime.getAuth("alpha")).resolves.toMatchObject({ auth: { apiKey: "alpha-key" } });
++		await expect(runtime.getAuth("beta")).resolves.toMatchObject({ auth: { apiKey: "beta-key" } });
++		expect(select("gpt-5.5", { cliProvider: "openai" }).error).toContain("Unknown provider");
++		await runtime.refresh({ allowNetwork: true, force: true });
++		expect(runtime.getModels().map((model) => `${model.provider}/${model.id}`)).toEqual([
++			"alpha/shared-model",
++			"beta/shared-model",
++		]);
++		expect(fetch).not.toHaveBeenCalled();
++	});
++
++	test("does not restore builtin models from a persisted catalog or fetch a remote catalog", async () => {
++		writeFileSync(modelsPath, JSON.stringify({ providers: { openai: { baseUrl: "https://example.invalid/v1" } } }));
++		const modelsStore = new InMemoryModelsStore();
++		const stock = await ModelRuntime.create({
++			credentials: AuthStorage.inMemory(),
++			modelsPath: null,
++			modelsStore: new InMemoryModelsStore(),
++			refreshOnCreate: false,
++		});
++		await modelsStore.write("openai", { models: stock.getAllModels("openai"), lastModified: Date.now() });
++		const read = vi.spyOn(modelsStore, "read");
++		const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network access"));
++		try {
++			const runtime = await createRuntime(modelsStore);
++			await runtime.refresh({ allowNetwork: true });
++			expect(runtime.getError()).toBeUndefined();
++			expect(runtime.getAllModels()).toEqual([]);
++			expect(read).not.toHaveBeenCalled();
++			expect(fetch).not.toHaveBeenCalled();
++		} finally {
++			fetch.mockRestore();
++		}
++	});
++
++	test("keeps OpenRouter personalized caches and key changes outside the administrative catalog", async () => {
++		// Exercise the new key-personalized path with a cache containing every supported model type.
++		const cached: AnyModel[] = [
++			{
++				id: "cached-chat",
++				name: "Cached chat",
++				provider: "openrouter",
++				api: "openai-completions",
++				baseUrl: "https://example.invalid/v1",
++				input: ["text"],
++				reasoning: false,
++				contextWindow: 1000,
++				maxTokens: 100,
++				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
++			},
++			{
++				type: "image",
++				id: "cached-image",
++				name: "Cached image",
++				provider: "openrouter",
++				api: "openrouter-images",
++				baseUrl: "https://example.invalid/v1",
++				input: ["text"],
++				output: ["image"],
++				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
++			},
++			{
++				type: "classifier",
++				id: "cached-classifier",
++				name: "Cached classifier",
++				provider: "openrouter",
++				api: "test-classifier",
++				baseUrl: "https://example.invalid/v1",
++				input: ["text"],
++				contextWindow: 1000,
++				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
++			},
++		];
++		const modelsStore = new InMemoryModelsStore();
++		await modelsStore.write("openrouter", { models: cached, lastModified: Date.now() });
++		const credentials = AuthStorage.inMemory({ openrouter: { type: "api_key", key: "stored-key" } });
++		const ordinary = await ModelRuntime.create({
++			credentials,
++			modelsStore,
++			modelsPath: null,
++			refreshOnCreate: false,
++		});
++		await ordinary.refresh({ allowNetwork: false, providers: ["openrouter"] });
++		expect(ordinary.getAllModels("openrouter").map((model) => model.id)).toEqual(cached.map((model) => model.id));
++
++		writeFileSync(
++			modelsPath,
++			JSON.stringify({
++				providers: {
++					openrouter: {
++						api: "openai-completions",
++						baseUrl: "https://example.invalid/v1",
++						models: [{ id: "managed-chat" }],
 +					},
-+				]),
-+			});
-+			try {
-+				lineHandler(JSON.stringify({ id: "command", type, message: "/sandbox" }));
-+				await vi.waitFor(() =>
-+					expect(parseOutputLines(rpcIo.outputLines)).toContainEqual(
-+						expect.objectContaining({ id: "command", success: type === "prompt" }),
-+					),
-+				);
-+				expect(checkpoint).not.toHaveBeenCalled();
-+				expect(command).toHaveBeenCalledTimes(type === "prompt" ? 1 : 0);
-+			} finally {
-+				await cleanup();
-+			}
-+		},
-+	);
++				},
++			}),
++		);
++		const read = vi.spyOn(modelsStore, "read");
++		const write = vi.spyOn(modelsStore, "write");
++		const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected catalog request"));
++		vi.stubEnv("PI_OFFLINE", undefined);
++		const runtime = await ModelRuntime.create({
++			credentials,
++			modelsStore,
++			modelsPath,
++			includeBuiltinCatalog: false,
++			allowModelNetwork: true,
++		});
++		const expectManaged = () => {
++			expect(runtime.getError()).toBeUndefined();
++			expect(runtime.getAllModels().map((model) => `${model.provider}/${model.id}`)).toEqual([
++				"openrouter/managed-chat",
++			]);
++			expect(runtime.getModelsOfType("image")).toEqual([]);
++			expect(runtime.getModelsOfType("classifier")).toEqual([]);
++		};
++		expectManaged();
++		for (const key of ["first-key", "second-key"]) {
++			await runtime.setRuntimeApiKey("openrouter", key);
++			await expect(runtime.getAuth("openrouter")).resolves.toMatchObject({ auth: { apiKey: key } });
++			await runtime.refresh({ allowNetwork: true, force: true, providers: ["openrouter"] });
++			expectManaged();
++		}
++		await runtime.removeRuntimeApiKey("openrouter");
++		await expect(runtime.getAuth("openrouter")).resolves.toMatchObject({ auth: { apiKey: "stored-key" } });
++		await runtime.refresh({ allowNetwork: true, force: true });
++		expectManaged();
++		writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
++		await runtime.refresh({ allowNetwork: true, providers: ["openrouter"] });
++		expect(runtime.getProvider("openrouter")).toBeUndefined();
++		expect(runtime.getAllModels()).toEqual([]);
++		expect(read).not.toHaveBeenCalled();
++		expect(write).not.toHaveBeenCalled();
++		expect(fetch).not.toHaveBeenCalled();
++	});
++
++	test("does not expose builtin models for a missing or invalid administrative catalog", async () => {
++		for (const content of [undefined, "{broken", JSON.stringify({ providers: { openai: { models: "invalid" } } })]) {
++			if (content !== undefined) writeFileSync(modelsPath, content);
++			const runtime = await createRuntime();
++			if (content !== undefined) expect(runtime.getError()).toBeDefined();
++			expect(runtime.getAllModels()).toEqual([]);
++			expect(runtime.getProviders()).toEqual([]);
++		}
++	});
++
++	test("unregistering a provider cannot revive its builtin catalog", async () => {
++		writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
++		const runtime = await createRuntime();
++		runtime.unregisterProvider("openai");
++		await runtime.refresh({ allowNetwork: false });
++		expect(runtime.getProviders()).toEqual([]);
++		expect(runtime.getAllModels()).toEqual([]);
++	});
++
++	test("does not expose any built-in model when the administrative catalog is empty", async () => {
++		writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
++
++		const runtime = await createRuntime();
++
++		expect(runtime.getError()).toBeUndefined();
++		expect(runtime.getModels()).toEqual([]);
++	});
 +});

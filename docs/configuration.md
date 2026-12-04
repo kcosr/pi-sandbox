@@ -72,14 +72,18 @@ overlay common defaults; matching administrator-owned user/group rules then
 combine explicit permissions using least restrictive wins before replacing
 the selected mode's defaults. User rules have no special precedence.
 
-`PI_CODING_AGENT_DIR` remains supported for user state such as credentials,
+`PI_CODING_AGENT_DIR` and the overriding `--agent-dir DIR` option select user state such as credentials,
 sessions, settings, skills, themes, and logs. It never changes the administrative
 configuration path or `models_file`.
+
+Keep an admitted `--config` and `--workspace-mode` before Pi arguments, including
+`--agent-dir`. Terminal resume commands retain this managed prefix and the selected
+user-state directory.
 
 Provider definitions and API-key resolution are documented separately in
 [Models and authentication](models.md).
 
-Pi 1.5.0 preserves ordinary user settings while validating custom themes at
+Pi 1.8.0 preserves ordinary user settings while validating custom themes at
 startup. Theme files must follow `https://pi.dev/schemas/theme.schema.json`;
 reusable colors belong in `vars`. For SSH or multiplexer clipboard support,
 set `PI_CLIPBOARD_OSC52 = "1"` in `environment.pi` to enable Pi's terminal

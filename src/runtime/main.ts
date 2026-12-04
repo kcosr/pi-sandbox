@@ -53,12 +53,13 @@ import {
 } from "../../packages/sandbox-extension/src/runtime/index.js";
 import {
   createManagedPiArguments,
+  createManagedResumeFlags,
   isManagedMcpSelected,
   isManagedToolSelected,
   managedExtensionSelection,
 } from "./arguments.js";
 import { validateSharedSkillDirectories } from "./skills.js";
-import { applyManagedEnvironment } from "./environment.js";
+import { applyManagedEnvironment, captureManagedHostEnvironment } from "./environment.js";
 import { assertExecutionPrerequisites } from "./prerequisites.js";
 import { createWorkspaceBoundary } from "./workspace.js";
 import { createManagedCleanup, createManagedExecutor } from "./managed-executor.js";
@@ -73,7 +74,12 @@ import {
 } from "./session-retention.js";
 
 export interface ManagedMainOptions {
+  readonly parseAgentDir: false;
   readonly includeBuiltinTools: false;
+  readonly defaultCacheWarmingMode: "streaming";
+  readonly resumeCommandPrefix: readonly string[];
+  readonly mapResumeFlags: (flags: readonly string[]) => readonly string[];
+  readonly allowAuthMcpConfiguration: false;
   readonly displayVersion: string;
   readonly defaultSkillPaths: readonly string[];
   readonly extensionFactories: Array<{ readonly name: string; readonly factory: ExtensionFactory }>;
@@ -339,6 +345,7 @@ export async function runPiSandbox({
   configPath,
   workspaceMode,
   listWorkspaceModes: listModes,
+  agentDir,
 }: SandboxArguments): Promise<void> {
   // Supervisors probe the worker before selecting its workspace. Metadata needs no authority.
   if (args.length === 1 && args[0] === "--version") {
@@ -346,7 +353,7 @@ export async function runPiSandbox({
     return;
   }
   if (await runAdministrativeCommand(args, configPath)) return;
-  const ambientHostEnvironment = Object.freeze({ ...process.env });
+  const ambientHostEnvironment = captureManagedHostEnvironment();
   const getAccountIdentity = createAccountIdentityResolver();
   const getMachineId = createMachineIdResolver();
   const source = buildLayout.configuration;
@@ -457,7 +464,10 @@ export async function runPiSandbox({
         environment: extensionEnvironments[instance.extension.id]!,
       });
     }
-    const lease = applyManagedEnvironment(identityEnvironment.pi);
+    const lease = applyManagedEnvironment({
+      ...identityEnvironment.pi,
+      ...(agentDir === undefined ? {} : { PI_CODING_AGENT_DIR: agentDir }),
+    });
     try {
       const userStateDir = getAgentDir();
       const servers = isManagedMcpSelected(args)
@@ -530,7 +540,21 @@ export async function runPiSandbox({
         );
       }
       await managedMain(createManagedPiArguments(args), {
+        parseAgentDir: false,
         includeBuiltinTools: false,
+        defaultCacheWarmingMode: "streaming",
+        resumeCommandPrefix: [
+          process.execPath,
+          ...(buildLayout.configuration.source === "local" &&
+          buildLayout.configuration.allowConfigOverride &&
+          configPath !== undefined
+            ? ["--config", configPath]
+            : []),
+          "--workspace-mode",
+          workspaceSelection.name,
+        ],
+        mapResumeFlags: (flags) => createManagedResumeFlags(flags, args),
+        allowAuthMcpConfiguration: false,
         displayVersion: DISPLAY_VERSION,
         defaultSkillPaths: config.skills.directories,
         extensionFactories: [{ name: "pi-sandbox", factory: extension }],

@@ -218,7 +218,7 @@ export function createSubagentsExtension(
       tool<{ task: string; extended?: boolean }>(
         "spawn_agent",
         "Spawn subagent",
-        "Start one bounded background task with a fresh conversation and shared files. Include needed context and avoid overlapping edits. Returns a subagent ID. Results arrive automatically: continue other work or end your turn; do not poll for completion.",
+        "Start one bounded background task with a fresh conversation and shared files. Include needed context and avoid overlapping edits. Returns a subagent ID. Results arrive automatically. Continue independent work if available; otherwise end your turn. Do not sleep or repeatedly check status while waiting for completion.",
         objectSchema(
           {
             task: text(
@@ -265,7 +265,7 @@ export function createSubagentsExtension(
       tool<{ id: string; message: string; extended?: boolean }>(
         "resume_agent",
         "Resume subagent",
-        "Give a follow-up task to a settled subagent, preserving its conversation. Uses the parent's current model/reasoning without consuming another spawn allowance. Concurrency limits still apply. Results arrive automatically.",
+        "Give a follow-up task to a settled subagent, preserving its conversation. Uses the parent's current model/reasoning without consuming another spawn allowance. Concurrency limits still apply. Results arrive automatically. Continue independent work if available; otherwise end your turn. Do not sleep or repeatedly check status while waiting for completion.",
         objectSchema(
           {
             id: id(),
@@ -291,7 +291,7 @@ export function createSubagentsExtension(
       tool<{ id: string; view?: "status" | "result"; cursor?: string }>(
         "inspect_agent",
         "Inspect subagent",
-        "Read compact status and recent activity (default), or a saved final report with view=result. Use the cursor from a truncated result to read only its remaining text; omit the cursor to read from the beginning. Result pages return nextCursor while more remains. Does not run, resume, wait for, or acknowledge the subagent. Results arrive automatically; do not poll for completion.",
+        "Read compact status and recent activity (default), or a saved final report with view=result. Use the cursor from a truncated result to read only its remaining text; omit the cursor to read from the beginning. Result pages return nextCursor while more remains. Does not run, resume, wait for, or acknowledge the subagent. Results arrive automatically. Continue independent work if available; otherwise end your turn. Do not sleep or repeatedly check status while waiting for completion.",
         objectSchema(
           {
             id: id(),

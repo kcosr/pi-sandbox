@@ -11,11 +11,11 @@ those patches to be reimplemented.
 
 | Field                  | Pinned value                                                                           |
 | ---------------------- | -------------------------------------------------------------------------------------- |
-| Version                | `1.5.0`                                                                                |
-| Tag                    | `v1.5.0`                                                                               |
-| Commit                 | `f9a26365568127461c47a07a37dcb42c140a3ac5`                                             |
-| Source archive         | `https://github.com/earendil-works/pi/releases/download/v1.5.0/pi-1.5.0-source.tar.gz` |
-| Source archive SHA-256 | `577ace662a466326d1a4b41f813579aeb5957679e796c577bae65820faea5d9a`                     |
+| Version                | `1.8.0`                                                                                |
+| Tag                    | `v1.8.0`                                                                               |
+| Commit                 | `867444aa64f64a5dd69efe74a620530fa5fd37ea`                                             |
+| Source archive         | `https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-1.8.0-source.tar.gz` |
+| Source archive SHA-256 | `ab0e8903c835ef4631e341049cefb4fd713cd1aaf6a5a3bb783a4b0d7f637d6e`                     |
 
 The build may download that archive or accept the identical archive from a
 local path. It must verify the SHA-256 digest before extraction. It extracts Pi
@@ -31,8 +31,9 @@ pre-1.0 API or launch compatibility paths.
 ## Product boundary
 
 The managed application's `--version` output and TUI header display the pinned
-Pi version followed by the product identity, for example `1.5.0+ps.0.14.0` for
-a clean checkout at product tag `v0.14.0`. Untagged Git builds append
+Pi version followed by the product identity. The existing product tag `v0.14.0`
+retains `1.5.0+ps.0.14.0`; the Pi `1.8.0` development tree retains the product
+version with its development suffix. Untagged Git builds append
 `.dev.g<short-sha>` and modified builds append `.dirty`; source execution or
 application builds without Git metadata use `.dev.source`. The full release
 builder requires Git metadata for source provenance. Compute and embed Git
@@ -125,6 +126,10 @@ command-based credential sources and ambient cloud default chains. Personal
 OAuth-derived endpoints must equal administrative endpoints for all effective
 models. Explicit cloud profile/file choices remain supported with administrative
 routing. Native auth CLI and UI paths share this same factory and admission.
+Native `auth login` and `auth logout` use the injected factory, suppress login's
+automatic MCP configuration, and await pending credential writes before return.
+Only login's bare `--api-key` method selector is admitted; request-level key
+overrides and `--api-key=VALUE` remain rejected.
 See [models](../docs/models.md) and [managed service](../docs/managed-service.md)
 for the maintained operational contract.
 
@@ -287,11 +292,20 @@ source, identity and deployment contract.
 
 ## Required Pi patch behavior
 
-Keep the patch series as small and generic as practical. Against Pi 1.5.0 it
-provides these seams:
+Keep the patch series as small and generic as practical. Against Pi 1.8.0 the
+ordered series has three subject patches:
+
+| Patch                             | Integration responsibility                                                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0001-managed-runtime.patch`      | Entry-point and SDK hooks, tool exclusion, sharing, lifecycle, skills, display, selected host tools, input admission and resume/cache defaults |
+| `0002-managed-mcp-codemode.patch` | Injected MCP connections, bounded transports, catalog admission and Code Mode execution limits                                                 |
+| `0003-managed-model-auth.patch`   | Object catalogs, captured environment, explicit credential sources and native authentication admission                                         |
+
+Together they provide these seams:
 
 1. `main()` accepts a caller-provided model-runtime factory and consistently
-   uses it for interactive startup and supported authentication paths.
+   uses it for interactive startup and every retained authentication path,
+   including native login/logout and read-only credential inspection.
    Its embedding-only `includeBuiltinTools` option defaults to true for ordinary
    Pi. Managed startup sets it to false; the session SDK then constructs an empty
    base-tool registry while retaining tools registered by the forced extension.
@@ -331,7 +345,7 @@ provides these seams:
    completion before reading piped stdin, initializing themes, or starting any
    interface. Preserve custom storage selected through CLI, environment, or
    settings even with `--no-session`. Patch
-   `0004-session-startup-maintenance.patch` supplies this seam; retention policy,
+   `0001-managed-runtime.patch` supplies this seam; retention policy,
    scanning, scheduling, and progress output remain in Pi Sandbox.
 7. The same patch supplies `beforeInterface`, an awaited final initialization
    hook after diagnostics, missing-model and invalid-benchmark exits and before
@@ -340,17 +354,17 @@ provides these seams:
    cleanup; no interface or model request starts with an unavailable backend.
    Help, version, model listing, authentication and invalid CLI paths do not
    invoke this hook.
-8. `0006-graceful-shutdown-status.patch` preserves a nonzero `process.exitCode`
+8. The runtime patch preserves a nonzero `process.exitCode`
    on normal RPC or interactive quit. Explicit signal status is unchanged.
    Managed cleanup sets failure status and reports underlying errors before Pi
    reports an extension shutdown error.
    Cleanup still attempts and awaits every owned resource.
-9. `0007-application-version-display.patch` accepts an optional `displayVersion`
+9. The runtime patch accepts an optional `displayVersion`
    in `main()` and interactive-mode options. Use it only for CLI version output
    and the TUI header, falling back to Pi's own version when it is absent. The
    managed entry point supplies its build identity; ordinary Pi behavior and
    Pi's internal version remain unchanged.
-10. `0008-build-selected-host-tools.patch` binds optional host `fd` and `rg`
+10. The runtime patch binds optional host `fd` and `rg`
     selections through build-time `PI_SANDBOX_HOST_TOOLS` literals. Resolve bundled
     `tools/bin/<name>` paths relative to the compiled executable. Check selected
     files before user-cache or PATH discovery; a missing or non-executable selected
@@ -359,21 +373,21 @@ provides these seams:
     option may replace a build-selected path. Qualify conflicting cache/PATH tools,
     missing selections and relocated package paths containing spaces.
 
-11. `0010-shared-skill-discovery.patch` accepts optional readonly
+11. The runtime patch accepts optional readonly
     `defaultSkillPaths` through `main()`, resource loaders and package managers.
     These roots use native auto-skill traversal and user settings filters with
     the agent directory as the pattern base. Top-level `source: "default"`
     resources have lower priority than ordinary user/project/package resources;
     identify them using both source and origin so a package named `default`
     remains ordinary. Preserve disabled first entries during literal/canonical
-    path deduplication using Pi 1.5.0's `getResourcePathKey`. Load enabled defaults
+    path deduplication using Pi 1.8.0's `getResourcePathKey`. Load enabled defaults
     after explicit `additionalSkillPaths`, so personal names win. `noSkills`
     suppresses defaults while explicit paths keep native behavior. Retain roots
     on reload and every session recreation without changing project trust.
     Metadata keeps the authored root as `baseDir`, user scope, and top-level
     origin. Absence of the option preserves stock Pi behavior.
 
-12. `0011-inline-extension-status.patch` places ordinary `ui.setStatus` text
+12. The runtime patch places ordinary `ui.setStatus` text
     between the native token/context stats and model information when the full
     text fits in their existing padding. Keep the native stats, provider, model,
     reasoning and routing decisions unchanged; retain at least two spaces on
@@ -388,7 +402,7 @@ provides these seams:
     API, repaint timer, custom footer or feature-specific rendering logic.
     Ordinary unpatched Pi extensions continue using the same public status API.
 
-13. `0012-object-model-auth-and-input.patch` adds a strict object model source,
+13. `0003-managed-model-auth.patch` adds a strict object model source,
     authoritative environment/auth policy, raw bounded atomic auth storage backend
     and explicit personal admission. Object refresh never reads model files. Native
     auth CLI paths use the injected runtime even for read-only/no-refresh credential
@@ -400,14 +414,14 @@ provides these seams:
     must retain supported native methods without subprocess/default-chain escape.
     Test real SDK construction with fake transports, not only resolver mocks.
     Include OpenRouter image requests, authoritative HTTP proxy/no-proxy resolution,
-    native Copilot `availableModelIds`, Radius on native provider IDs and corrupt
+    native Copilot `availableModelIds` / `availableClassifierModelIds`, Radius on native provider IDs and corrupt
     personal-record replacement. Retain external-account authorized-user Google
     ADC and replace only the pinned Google AWS federation supplier seam to prevent
     ambient identity/region lookup while retaining native signing and selected
     metadata/routing. The private supplier-field seam must fail clearly if the
     pinned dependency changes and has a real offline signing negative control.
 
-14. The same patch exposes awaited `beforeExternalMessage` only on external TUI,
+14. The runtime patch exposes awaited `beforeExternalMessage` only on external TUI,
     print and RPC adapters, after initial extension `session_start`. It runs before
     fresh model input is accepted, including steering/follow-up and CLI initial
     messages. Reuse registered-extension-command classification; built-in commands,
@@ -418,6 +432,22 @@ provides these seams:
     and report it without an unhandled rejection. Print failures are nonzero; RPC
     returns an error. Do not hook `AgentSession.prompt`, queued draining, internal
     continuations or child sessions. Pi Sandbox owns audit reconnection policy.
+
+15. Runtime options preserve managed launch behavior across native Pi changes.
+    `defaultCacheWarmingMode` supplies `streaming` unless an explicit global user
+    setting selects another mode; project settings cannot select paid warming.
+    `resumeCommandPrefix` and `mapResumeFlags` retain the executable, admitted
+    local config override, selected workspace mode, native resource restrictions
+    and optional-extension preferences without exposing internal injected flags
+    as user arguments. `--agent-dir` is consumed before the managed user-state
+    snapshot and never selects policy, catalogs or extension code. Optional
+    `parseAgentDir` defaults to true for ordinary Pi; the managed launch passes
+    false because it has already consumed the state selector. Pi must then retain
+    the remaining arguments and selected state environment without another scan,
+    including a literal `--agent-dir` used as a prompt option's value. A resumed
+    process resolves current policy and creates fresh session grants. Managed child
+    environment snapshots omit `OSC7577_TOKEN` while the parent retains it for
+    Pi’s terminal-resume handshake.
 
 Pi 1.0's resource loader separates built-in factories from ordinary inline
 factories. The forced `--no-extensions` flag disables the built-in factories and
@@ -441,7 +471,7 @@ RPC, before stdin consumption and theme initialization, as well as the absence
 of maintenance for metadata and authentication exits. Cover selected-session
 access and effective custom session storage without adding cleanup logic to Pi.
 
-Preserve Pi 1.5.0's run-start semantics: `before_agent_start` covers user and
+Preserve Pi 1.8.0's run-start semantics: `before_agent_start` covers user and
 extension-triggered custom-message runs. Managed prompt guidance uses their
 shared system-prompt options without assuming a user `prompt`. A starting run
 is busy; queued messages join that run, and cancellation during setup reaches
@@ -597,10 +627,22 @@ Host Git remains separate.
 
 ## Managed MCP and code-mode seams
 
-Patch `0005-managed-mcp-and-codemode.patch` extends the exported factories with
+Patch `0002-managed-mcp-codemode.patch` extends the exported factories with
 policy-neutral composition options. The main configuration, account macros,
 credentials, tool policy, grants, audit records, and invocation concurrency stay
 in Pi Sandbox.
+
+Pi's stateless MCP `2026-07-28` negotiation remains available for admitted servers.
+The entire connection setup, including an initialization fallback and one stdio
+restart, shares one 30-second deadline. Managed clients disable automatic tool
+resends: a header-mismatch response, `input_required` (including state-only
+responses), or an extension-result continuation fails that attempt and withdraws
+the connection's catalog. A later explicit invocation may reconnect and obtain
+fresh authorization; no prior tool call is replayed. Malformed stateless tool
+responses also withdraw the catalog. Stateless subscription setup is bounded,
+and the first acknowledgment triggers a catch-up catalog refresh. A rejected,
+ended or failed subscription or refresh withdraws the catalog instead of
+retaining stale tools or reopening automatically.
 
 HTTP MCP policy may select a raw bearer credential with `bearer_token_from_env`.
 Resolve it from the same effective Pi environment snapshot as `headers_from_env`,
@@ -619,7 +661,7 @@ reconnect or replay `tools/call` after approval, including HTTP session-expired
 responses. Disconnected servers may reconnect on a subsequent prompt. A catalog
 refresh failure withdraws the server instead of preserving an unverified catalog.
 
-Preserve Pi 1.5.0's tool `reachesTools` and namespace aliases through managed
+Preserve Pi 1.8.0's tool `reachesTools` and namespace aliases through managed
 wrappers so readiness and deferred discovery still precede authorization.
 Transport wrappers forward per-request cancellation options. MCP structured
 content may be an object, array, primitive, or null; preserve the result without
@@ -652,7 +694,7 @@ when the leader exits or the transport closes.
 
 The code-mode factory accepts generic execution limits, registers one active
 script per managed instance, and aborts/awaits that script on session shutdown.
-Pi 1.5.0 implements the execution loop in shared `runtime/execution.ts`; place
+Pi 1.8.0 implements the execution loop in shared `runtime/execution.ts`; place
 the managed limits there so every supported VM launcher enforces them, retaining
 the portable engine and upstream linear-time output handling.
 Pi Sandbox keeps code mode inactive by default, honors Pi's merged `defaultTools`
@@ -720,7 +762,7 @@ process monitor or confined writer to this integration seam.
 Cancel and await an active picker or copy on the outgoing `session_shutdown`, before
 ending its audit session or releasing the process executor. Recreated logical-session
 extensions get fresh controllers while the process-owned source keeps its existing
-private roots. `0009-interactive-before-quit.patch` adds an awaited
+private roots. `0001-managed-runtime.patch` adds an awaited
 `beforeInteractiveQuit(context, signal)` callback to `main()` and interactive mode.
 It runs before the terminal stops or session teardown begins, only for ordinary
 interactive exits. False or rejection keeps the session open and clears any queued
@@ -733,7 +775,7 @@ Escape or an incomplete/failed save cancels exit. No automatic preservation occu
 
 ## SDK subagents
 
-The reusable subagent package uses public Pi 1.5 SDK sessions for both ordinary
+The reusable subagent package uses public Pi 1.8 SDK sessions for both ordinary
 and managed parents; it does not launch a child CLI or use internal RPC transport.
 The managed host must pass `includeBuiltinTools: false`, bind only wrapped tools
 and use the application-owned `ModelRuntime`. The existing patched SDK option

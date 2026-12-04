@@ -371,7 +371,7 @@ or reboot. The worker closes its unlinked transfer descriptors during shutdown.
 Partial visible checkouts are never recursively removed automatically.
 
 `git_clone` retains Pi's sequential-tool declaration. An ordinary Pi batch that
-includes it runs sequentially. Pi 1.5.0's nested Code Mode runner serializes it
+includes it runs sequentially. Pi 1.8.0's nested Code Mode runner serializes it
 against other sequential nested tools, but can overlap it with nested Bash or
 file tools. That existing scheduling behavior is unchanged; the declaration is
 not a global lock against all project writers.

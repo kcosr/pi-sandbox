@@ -42,6 +42,7 @@ const VALUE_ARGUMENTS = new Set([
   "--session-id",
   "--fork",
   "--session-dir",
+  "--agent-dir",
   "--models",
   "--tools",
   "-t",
@@ -66,13 +67,14 @@ export class UnsafeManagedArgumentError extends Error {
 /** Reject caller input that could alter trusted code loading or manage packages or MCP servers. */
 export function validateManagedArguments(args: readonly string[]): void {
   const command = args[0];
+  const nativeAuthLogin = command === "auth" && args[1] === "login";
   if (command !== undefined && MANAGED_COMMANDS.has(command)) {
     throw new UnsafeManagedArgumentError(command);
   }
 
   for (const argument of args) {
     if (
-      RESERVED_ARGUMENTS.has(argument) ||
+      (RESERVED_ARGUMENTS.has(argument) && !(nativeAuthLogin && argument === "--api-key")) ||
       RESERVED_PREFIXES.some((prefix) => argument.startsWith(prefix))
     ) {
       throw new UnsafeManagedArgumentError(argument);
@@ -97,9 +99,24 @@ export function createManagedPiArguments(args: readonly string[]): string[] {
   validateManagedArguments(args);
   args = managedExtensionSelection(args).piArguments;
   if (args[0] === "auth") {
+    if (args[1] === "login" || args[1] === "logout") return [...args, "--offline"];
     return ["auth", ...args.slice(1), "--offline", "--no-extensions", "--no-builtin-tools"];
   }
   return ["--offline", "--no-extensions", "--no-builtin-tools", ...args];
+}
+
+/** Keep user resource restrictions and process preferences in terminal resume commands. */
+export function createManagedResumeFlags(
+  piResumeFlags: readonly string[],
+  originalArgs: readonly string[],
+): string[] {
+  const flags = piResumeFlags.filter(
+    (flag) => flag !== "--no-extensions" && flag !== "--no-builtin-tools",
+  );
+  for (const [id, enabled] of managedExtensionSelection(originalArgs).overrides) {
+    flags.push(enabled ? "--enable-extension" : "--disable-extension", id);
+  }
+  return flags;
 }
 
 /** Consume only managed feature switches, respecting Pi option values and `--`. */

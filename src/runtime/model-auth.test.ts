@@ -69,21 +69,25 @@ describe("literal personal credential admission", () => {
       validate("openai-codex", { type: "oauth", access: "a", refresh: "r", expires: 10 }),
     ).toThrow();
   });
-  it("accepts native Copilot model metadata and bounds its optional array", () => {
-    const record = {
-      type: "oauth",
-      access: "a",
-      refresh: "r",
-      expires: 10,
-      availableModelIds: ["gpt-4.1", "claude-sonnet"],
-    };
-    expect(validate("github-copilot", record)).toEqual(record);
-    expect(() => validate("github-copilot", { ...record, availableModelIds: "wrong" })).toThrow();
-    expect(() => validate("github-copilot", { ...record, availableModelIds: [false] })).toThrow();
-    expect(() =>
-      validate("github-copilot", { ...record, availableModelIds: Array(4097).fill("model") }),
-    ).toThrow();
-  });
+  it.each(["availableModelIds", "availableClassifierModelIds"])(
+    "accepts native Copilot metadata and bounds %s",
+    (field) => {
+      const record = {
+        type: "oauth",
+        access: "a",
+        refresh: "r",
+        expires: 10,
+        availableModelIds: ["gpt-4.1", "claude-sonnet"],
+        availableClassifierModelIds: ["classifier"],
+      };
+      expect(validate("github-copilot", record)).toEqual(record);
+      expect(() => validate("github-copilot", { ...record, [field]: "wrong" })).toThrow();
+      expect(() => validate("github-copilot", { ...record, [field]: [false] })).toThrow();
+      expect(() =>
+        validate("github-copilot", { ...record, [field]: Array(4097).fill("model") }),
+      ).toThrow();
+    },
+  );
   it.each(["openai", "openai-codex"])(
     "validates Radius independently of the %s native OAuth shape",
     (id) => {

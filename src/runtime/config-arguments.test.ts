@@ -1,7 +1,120 @@
+import { homedir } from "node:os";
 import { describe, expect, it } from "vitest";
 
 import { parseSandboxArguments } from "./config-arguments.js";
 import { assertRuntimeUser } from "./user.js";
+
+describe("managed user-state directory", () => {
+  it("consumes the state flag before runtime capture without changing policy", () => {
+    expect(
+      parseSandboxArguments(
+        [
+          "--config",
+          "/tmp/policy.toml",
+          "--workspace-mode",
+          "host",
+          "--agent-dir",
+          "state",
+          "--mode",
+          "rpc",
+        ],
+        configurable,
+        "/srv/work",
+      ),
+    ).toEqual({
+      configPath: "/tmp/policy.toml",
+      workspaceMode: "host",
+      agentDir: "/srv/work/state",
+      piArgs: ["--mode", "rpc"],
+    });
+  });
+
+  it("preserves option operands and end-of-options text", () => {
+    expect(
+      parseSandboxArguments(
+        ["--system-prompt", "--agent-dir", "--", "--agent-dir", "text"],
+        managed,
+      ),
+    ).toEqual({
+      configPath: managed.configuration.configPath,
+      piArgs: ["--system-prompt", "--agent-dir", "--", "--agent-dir", "text"],
+    });
+  });
+
+  it("recognizes native authentication after removing a leading state directory", () => {
+    expect(
+      parseSandboxArguments(
+        ["--agent-dir", "state", "auth", "login", "configured", "--api-key"],
+        managed,
+        "/srv/work",
+      ),
+    ).toEqual({
+      configPath: managed.configuration.configPath,
+      agentDir: "/srv/work/state",
+      piArgs: ["auth", "login", "configured", "--api-key"],
+    });
+    for (const command of [
+      ["install", "unsafe"],
+      ["mcp", "add"],
+      ["auth", "login", "configured", "--api-key=secret"],
+    ])
+      expect(() => parseSandboxArguments(["--agent-dir", "state", ...command], managed)).toThrow(
+        "does not permit",
+      );
+  });
+
+  it("expands state-directory home paths without expanding administrative paths", () => {
+    expect(
+      parseSandboxArguments(
+        ["--config", "~/config.toml", "--agent-dir", "~/state"],
+        configurable,
+        "/srv/work",
+      ),
+    ).toMatchObject({
+      configPath: "/srv/work/~/config.toml",
+      agentDir: `${homedir()}/state`,
+    });
+    expect(parseSandboxArguments(["--agent-dir", "~"], managed).agentDir).toBe(homedir());
+  });
+
+  it.each([
+    ["--agent-dir", "state", "--config", "/tmp/config.toml"],
+    ["--agent-dir", "state", "--workspace-mode", "host"],
+    ["--config", "/tmp/config.toml", "--agent-dir", "state", "--workspace-mode", "host"],
+  ])("does not let state selection reorder managed prefixes: %j", (...args) => {
+    expect(() => parseSandboxArguments(args, configurable)).toThrow("must appear once");
+  });
+
+  it.each([["--agent-dir=state"], ["--agent-dir="]])(
+    "rejects an unsupported state-selector form: %j",
+    (...args) => {
+      expect(() => parseSandboxArguments(args, managed)).toThrow("separate directory argument");
+    },
+  );
+
+  it.each([
+    ["--agent-dir", "state", "--list-workspace-modes"],
+    ["--list-workspace-modes", "--agent-dir", "state"],
+  ])("keeps policy-only listing independent of state selection: %j", (...args) => {
+    expect(() => parseSandboxArguments(args, managed)).toThrow("accepts only");
+  });
+
+  it("uses the last explicit state directory like upstream", () => {
+    expect(
+      parseSandboxArguments(["--agent-dir", "/tmp/first", "--agent-dir", "/tmp/last"], managed)
+        .agentDir,
+    ).toBe("/tmp/last");
+  });
+
+  it.each([["--agent-dir"], ["--agent-dir", ""], ["--agent-dir", "bad\0path"]])(
+    "rejects invalid state flag %j",
+    (...args) => {
+      expect(() => parseSandboxArguments(args, managed)).toThrow(
+        "--agent-dir requires a directory",
+      );
+    },
+  );
+});
 
 const managed = {
   configuration: {
@@ -203,6 +316,17 @@ describe("immutable service source", () => {
       },
     },
   };
+  it("admits a user-state directory without creating a local policy source", () => {
+    expect(
+      parseSandboxArguments(["--agent-dir", "state", "--mode", "rpc"], service, "/srv/work"),
+    ).toEqual({
+      agentDir: "/srv/work/state",
+      piArgs: ["--mode", "rpc"],
+    });
+    expect(() =>
+      parseSandboxArguments(["--agent-dir", "state", "--config=/tmp/config.toml"], service),
+    ).toThrow("does not permit --config");
+  });
   it("has no local path or runtime source selector", () => {
     expect(parseSandboxArguments(["--help"], service)).toEqual({ piArgs: ["--help"] });
     for (const args of [

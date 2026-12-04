@@ -37,7 +37,7 @@ export function validatePersonalCredential(
         : provider.id === "openai-codex"
           ? ["accountId"]
           : provider.id === "github-copilot"
-            ? ["enterpriseUrl", "availableModelIds"]
+            ? ["enterpriseUrl", "availableModelIds", "availableClassifierModelIds"]
             : [];
     if (
       !exactKeys(value, ["type", "access", "refresh", "expires", ...extra]) ||
@@ -51,7 +51,11 @@ export function validatePersonalCredential(
     for (const name of extra) {
       const field = value[name];
       if (field === undefined) continue;
-      if (name === "scopes" || name === "availableModelIds") {
+      if (
+        name === "scopes" ||
+        name === "availableModelIds" ||
+        name === "availableClassifierModelIds"
+      ) {
         const maximum = name === "scopes" ? 128 : 4096;
         if (!Array.isArray(field) || field.length > maximum || !field.every((entry) => text(entry)))
           throw invalid();

@@ -1,5 +1,10 @@
+Subject: Managed MCP transport, catalog admission and bounded Code Mode
+
+Base: Pi v1.8.0 (867444aa64f64a5dd69efe74a620530fa5fd37ea)
+Contract: specs/pi-integration.md
+
 diff --git a/packages/codemode/src/runtime/execution.ts b/packages/codemode/src/runtime/execution.ts
-index 06199e9..e6f3f38 100644
+index 06199e9f3bf1c1aeb9b623c39c37d038448e8438..e6f3f381558e44d7e87f1a54c0f3f58e7e1eca86 100644
 --- a/packages/codemode/src/runtime/execution.ts
 +++ b/packages/codemode/src/runtime/execution.ts
 @@ -47,6 +47,8 @@ import {
@@ -265,7 +270,7 @@ index 06199e9..e6f3f38 100644
  			tools,
  			globals,
 diff --git a/packages/codemode/src/types.ts b/packages/codemode/src/types.ts
-index e69cd29..5f46966 100644
+index e69cd290fa4d2d4c68b2097c0d1c181825a273a2..5f4696697f176a17747e1311d081b5bdb51c7218 100644
 --- a/packages/codemode/src/types.ts
 +++ b/packages/codemode/src/types.ts
 @@ -110,6 +110,13 @@ export type CodemodeResult =
@@ -283,7 +288,7 @@ index e69cd29..5f46966 100644
  	/**
  	 * Functions exposed as top-level identifiers instead of on `tools`, for host helpers such as
 diff --git a/packages/codemode/test/fixtures/worker-process-exit.ts b/packages/codemode/test/fixtures/worker-process-exit.ts
-index f411a9a..e6eae37 100644
+index f411a9a0b278088e4bf969912489ec047b12ce2a..e6eae37e317efb4e85e59d63b76b12e0b4a253c0 100644
 --- a/packages/codemode/test/fixtures/worker-process-exit.ts
 +++ b/packages/codemode/test/fixtures/worker-process-exit.ts
 @@ -3,9 +3,6 @@ import { CodemodeSandbox } from "../../src/runtime/host.ts";
@@ -298,7 +303,7 @@ index f411a9a..e6eae37 100644
  let workerExited = false;
 diff --git a/packages/codemode/test/managed-limits.test.ts b/packages/codemode/test/managed-limits.test.ts
 new file mode 100644
-index 0000000..8aa2fa7
+index 0000000000000000000000000000000000000000..8aa2fa71908b9c9d0bb5fa879fc404b6fb130fd9
 --- /dev/null
 +++ b/packages/codemode/test/managed-limits.test.ts
 @@ -0,0 +1,364 @@
@@ -667,7 +672,7 @@ index 0000000..8aa2fa7
 +	});
 +});
 diff --git a/packages/codemode/test/worker-lifetime.test.ts b/packages/codemode/test/worker-lifetime.test.ts
-index 67ac4b2..567c524 100644
+index 67ac4b2bb62c72566e7cbaf803467fd3b30a3a96..567c524206190cbf10c29692e876ca8fd33d512b 100644
 --- a/packages/codemode/test/worker-lifetime.test.ts
 +++ b/packages/codemode/test/worker-lifetime.test.ts
 @@ -214,15 +214,28 @@ describe.each(runtimes)("$name process lifetime", ({ name, command, available })
@@ -705,10 +710,10 @@ index 67ac4b2..567c524 100644
  		25000,
  	);
 diff --git a/packages/coding-agent/src/extensions/codemode/execute.ts b/packages/coding-agent/src/extensions/codemode/execute.ts
-index b363599..eb7082a 100644
+index 263b9ae5ca717265812ce89a4bd4494079e3144e..b41e5eca044244054b4d6d3277ec27127b0ed07a 100644
 --- a/packages/coding-agent/src/extensions/codemode/execute.ts
 +++ b/packages/coding-agent/src/extensions/codemode/execute.ts
-@@ -449,6 +449,7 @@ async function saveImages(items: (TextContent | ImageContent)[]): Promise<(TextC
+@@ -483,6 +483,7 @@ async function saveImages(items: (TextContent | ImageContent)[]): Promise<(TextC
  async function truncateOutput(
  	items: (TextContent | ImageContent)[],
  	maxTokens: number,
@@ -716,9 +721,9 @@ index b363599..eb7082a 100644
  ): Promise<{ items: (TextContent | ImageContent)[]; fullOutputPath?: string }> {
  	const texts = items.filter((item): item is TextContent => item.type === "text").map((item) => item.text);
  	const combined = texts.join("\n");
-@@ -460,7 +461,9 @@ async function truncateOutput(
- 	const head = combined.slice(0, headChars);
- 	const tail = tailChars > 0 ? combined.slice(-tailChars) : "";
+@@ -494,7 +495,9 @@ async function truncateOutput(
+ 	const head = sliceHead(combined, headChars);
+ 	const tail = sliceTail(combined, tailChars);
  	let text = `Warning: truncated output (original token count: ${Math.ceil(combined.length / CHARS_PER_TOKEN)})\nTotal output lines: ${combined.split("\n").length}\n\n${head}…${Math.ceil(removed / CHARS_PER_TOKEN)} tokens truncated…${tail}`;
 -	const spilled = await spillOutput(combined);
 +	const spilled = inlineOnly
@@ -727,7 +732,7 @@ index b363599..eb7082a 100644
  	text +=
  		"path" in spilled
  			? `\n\n[Full output: ${spilled.path} (read with offset/limit)]`
-@@ -498,6 +501,9 @@ export async function executeCodemode(
+@@ -532,6 +535,9 @@ export async function executeCodemode(
  	options: CodemodeToolOptions = {},
  ): Promise<AgentToolResult<CodemodeToolDetails>> {
  	const startedAt = performance.now();
@@ -737,7 +742,7 @@ index b363599..eb7082a 100644
  	const { code, options: sourceOptions } = parseCodemodeSource(input.code);
  	const calls: CodemodeNestedCall[] = [];
  	// Usage of the script's `models.*` calls. Nested tool calls report theirs through the session.
-@@ -552,9 +558,16 @@ export async function executeCodemode(
+@@ -586,9 +592,16 @@ export async function executeCodemode(
  	}));
  
  	// The wait for a worker counts toward the script's deadline.
@@ -756,7 +761,7 @@ index b363599..eb7082a 100644
  	const waitedMs = performance.now() - waitStartedAt;
  	if (admission !== "reserved") {
  		const waited = ((performance.now() - startedAt) / 1000).toFixed(1);
-@@ -576,7 +589,7 @@ export async function executeCodemode(
+@@ -610,7 +623,7 @@ export async function executeCodemode(
  	}
  	// The reservation covers the one worker this script starts. A launch that resumes after the result
  	// settled finds it released and starts no worker.
@@ -765,8 +770,8 @@ index b363599..eb7082a 100644
  
  	let sandbox: CodemodeSandbox | undefined;
  	let result: CodemodeResult;
-@@ -589,11 +602,23 @@ export async function executeCodemode(
- 					? createModelGlobals(ctx.modelRegistry, toolCallId, calls, publish, addModelUsage, addGeneratedImages)
+@@ -631,11 +644,23 @@ export async function executeCodemode(
+ 						)
  					: []),
  			],
 -			timeoutMs: Math.max(1, Math.round(deadline - waitedMs)),
@@ -790,7 +795,7 @@ index b363599..eb7082a 100644
  				if (!reserved) throw new Error("The script already settled");
  				// From here the sandbox releases the slot when the worker actually exits.
  				reserved = false;
-@@ -635,13 +660,15 @@ export async function executeCodemode(
+@@ -677,13 +702,15 @@ export async function executeCodemode(
  	const truncated = await truncateOutput(
  		joinAdjacentText(items),
  		sourceOptions.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
@@ -808,7 +813,7 @@ index b363599..eb7082a 100644
  	return {
  		content: [{ type: "text", text: header }, ...output],
 diff --git a/packages/coding-agent/src/extensions/codemode/index.ts b/packages/coding-agent/src/extensions/codemode/index.ts
-index 67492b6..d83749d 100644
+index 67492b65b653d7ca243e430e288afecc479f9e46..d83749d92289df61e81d5629ecef89385fefbcc8 100644
 --- a/packages/coding-agent/src/extensions/codemode/index.ts
 +++ b/packages/coding-agent/src/extensions/codemode/index.ts
 @@ -9,9 +9,10 @@
@@ -871,10 +876,10 @@ index 67492b6..d83749d 100644
  	};
  }
 diff --git a/packages/coding-agent/src/extensions/codemode/tool.ts b/packages/coding-agent/src/extensions/codemode/tool.ts
-index 648ba61..1f45ced 100644
+index e046e0255b3f74c07b9edf50cd0f749631ab06e7..68ab1bd82fdc08fc4370e7b10f8153edda347a4c 100644
 --- a/packages/coding-agent/src/extensions/codemode/tool.ts
 +++ b/packages/coding-agent/src/extensions/codemode/tool.ts
-@@ -52,7 +52,18 @@ export type CodemodeModelRuntime = Pick<
+@@ -57,7 +57,18 @@ export type CodemodeModelRuntime = Pick<
  	"getModelsOfType" | "getAvailableOfType" | "getModelOfType" | "classify" | "generateImages"
  >;
  
@@ -893,7 +898,7 @@ index 648ba61..1f45ced 100644
  	/** Namespace of a tool, for `searchTools()` ranking and its `namespace` filter. */
  	getToolNamespace?: (toolName: string) => ToolNamespace | undefined;
  	/** Prompt guidelines of every tool, by tool name, shown with declarations by `describeTool()` and `ALL_TOOLS`. */
-@@ -100,6 +111,8 @@ export interface CodemodeNestedCall {
+@@ -105,6 +116,8 @@ export interface CodemodeNestedCall {
  }
  
  export interface CodemodeToolDetails {
@@ -903,23 +908,24 @@ index 648ba61..1f45ced 100644
  	/** Temp file with the full text output, when the output was truncated. */
  	fullOutputPath?: string;
 diff --git a/packages/coding-agent/src/extensions/mcp/index.ts b/packages/coding-agent/src/extensions/mcp/index.ts
-index 8a97d7f..e121ad7 100644
+index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a045631c6d 100644
 --- a/packages/coding-agent/src/extensions/mcp/index.ts
 +++ b/packages/coding-agent/src/extensions/mcp/index.ts
-@@ -27,6 +27,7 @@
+@@ -27,7 +27,7 @@
   */
  
  import { join, resolve } from "node:path";
-+import type { Tool as McpTool } from "@earendil-works/pi-mcp";
+-import { createMcpToolName, mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
++import { createMcpToolName, type Tool as McpTool, mcpNamespace, mcpServerSummary } from "@earendil-works/pi-mcp";
  import type { SelectItem } from "@earendil-works/pi-tui";
  import type { TSchema } from "typebox";
  import { getAgentDir } from "../../config.ts";
-@@ -61,12 +62,45 @@ import {
+@@ -62,12 +62,44 @@ import {
  import { loadMcpRuntime } from "./runtime.lazy.ts";
  import type * as McpRuntime from "./runtime.ts";
  import type { McpServerConnection, McpServerLog, McpTransportFactory } from "./runtime.ts";
--import { createMcpToolDefinition, createMcpToolName, createMcpToolRenderers, type McpToolDetails } from "./tools.ts";
-+import { createMcpToolDefinition, createMcpToolName, createMcpToolRenderers } from "./tools.ts";
+-import { createMcpToolDefinition, createMcpToolRenderers, type McpToolDetails } from "./tools.ts";
++import { createMcpToolDefinition, createMcpToolRenderers } from "./tools.ts";
  import { type McpMenu, type McpUi, showMcpManager } from "./ui.ts";
  
  export type { McpTransportFactory } from "./runtime.ts";
@@ -957,11 +963,10 @@ index 8a97d7f..e121ad7 100644
 +	) => readonly ToolDefinition<TSchema, any>[];
 +	/** Observes connection transitions, including catalog withdrawal before reconnect. */
 +	onServerState?: (entry: McpServerEntry, connection: McpServerConnection) => void;
-+
  	/** Defaults to reading `mcp.json` from the agent directory and the trusted project. */
  	loadConfig?: (ctx: ExtensionContext) => LoadedMcpConfig;
  	/** Defaults to stdio and streamable HTTP transports built from the server config. */
-@@ -278,6 +312,16 @@ const MCP_USAGE = "Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp
+@@ -276,6 +308,16 @@ const MCP_USAGE = "Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp
  
  export function createMcpExtension(options: McpExtensionOptions = {}): ExtensionFactory {
  	return (pi: ExtensionAPI) => {
@@ -978,7 +983,7 @@ index 8a97d7f..e121ad7 100644
  		let servers: McpServer[] = [];
  		/** Servers from `mcp.json`, which take precedence over registered servers of the same name. */
  		let configuredEntries: McpServerEntry[] = [];
-@@ -343,6 +387,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -341,6 +383,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		/** Servers extensions registered, except names `mcp.json` defines, which take precedence. */
  		const registeredServers = (): { servers: McpServer[]; overridden: string[] } => {
@@ -986,7 +991,7 @@ index 8a97d7f..e121ad7 100644
  			const registered: McpServer[] = [];
  			const overriddenNames: string[] = [];
  			for (const { name, config, extensionPath } of pi.getMcpServers()) {
-@@ -376,7 +421,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -374,7 +417,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		/** Tool names currently offered by each server. */
  		const serverTools = new Map<string, Set<string>>();
  		/** Last definition registered under each tool name, to re-register withdrawn tools as hidden. */
@@ -995,7 +1000,7 @@ index 8a97d7f..e121ad7 100644
  
  		// A resumed session renders calls to MCP tools before their server connected, if it ever does.
  		pi.registerToolRenderer((toolName, next) => {
-@@ -415,6 +460,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -413,6 +456,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				current.add(name);
  				return name;
  			};
@@ -1003,7 +1008,7 @@ index 8a97d7f..e121ad7 100644
  			for (const tool of connection.tools) {
  				const definition = createMcpToolDefinition({
  					server,
-@@ -424,6 +470,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -422,6 +466,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					namespace,
  					timeoutMs: connection.timeoutMs,
  					getClient: async () => {
@@ -1012,7 +1017,7 @@ index 8a97d7f..e121ad7 100644
  						// A prepared call can outlive this definition's connection while the readiness
  						// hook waits for a disable/re-enable. Resolve the replacement at execution time.
  						const current = findServer(server);
-@@ -439,7 +487,15 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -437,7 +483,15 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						return client;
  					},
  					readableResources: () => resourceServers().some((current) => current.name === server),
@@ -1028,7 +1033,7 @@ index 8a97d7f..e121ad7 100644
  				definitions.set(definition.name, definition);
  				pi.registerTool(definition);
  			}
-@@ -478,6 +534,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -476,6 +530,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * one of them is direct, and so on. They are hidden when no server has resources.
  		 */
  		const syncResourceTools = () => {
@@ -1036,7 +1041,7 @@ index 8a97d7f..e121ad7 100644
  			const exposures = new Set(serversWithResources().map((server) => exposureOf(server.entry)));
  			const exposure = (["direct", "codemode", "deferred"] as const).find((candidate) => exposures.has(candidate));
  			const next = exposure ?? "hidden";
-@@ -544,7 +601,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -542,7 +597,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			const url = connection.oauthUrl;
  			return url && credentials ? JSON.stringify(credentials.tokens(connection.name, url) ?? null) : "null";
  		};
@@ -1050,7 +1055,7 @@ index 8a97d7f..e121ad7 100644
  			if (connection.state !== "needs-auth") tokensAtSignIn.delete(connection);
  			else if (!tokensAtSignIn.has(connection)) tokensAtSignIn.set(connection, storedTokens(connection));
  			emitChange();
-@@ -569,9 +632,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -567,9 +628,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				entry: server.entry,
  				cwd: sessionCwd,
  				createTransport: options.createTransport ?? runtime.createDefaultTransport,
@@ -1068,7 +1073,7 @@ index 8a97d7f..e121ad7 100644
  				onTools: (connection) => {
  					if (isCurrent()) registerTools(connection);
  				},
-@@ -641,15 +709,17 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -639,15 +705,17 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * that connected later.
  		 */
  		const reportProblems = (ctx: ExtensionContext, only?: readonly McpServer[]) => {
@@ -1089,7 +1094,7 @@ index 8a97d7f..e121ad7 100644
  				"warning",
  			);
  		};
-@@ -658,17 +728,32 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -656,17 +724,32 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * Save a config change; returns an error message when the file could not be updated. Changes to
  		 * registered servers only apply to the current session. `inProject` adds a project override.
  		 */
@@ -1127,7 +1132,7 @@ index 8a97d7f..e121ad7 100644
  			return undefined;
  		};
  
-@@ -730,7 +815,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -728,7 +811,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				await ready;
  				return undefined;
  			} catch (error) {
@@ -1136,7 +1141,7 @@ index 8a97d7f..e121ad7 100644
  			}
  		};
  
-@@ -740,10 +825,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -738,10 +821,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			enabled: boolean,
  			inProject = false,
  		): Promise<string | undefined> => {
@@ -1149,7 +1154,7 @@ index 8a97d7f..e121ad7 100644
  				server.attempt = undefined;
  				server.connection = undefined;
  				if (connection) {
-@@ -765,8 +851,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -763,8 +847,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			return undefined;
  		};
  
@@ -1160,7 +1165,7 @@ index 8a97d7f..e121ad7 100644
  			if (failed) return failed;
  			if (server.connection?.state === "connected") registerTools(server.connection);
  			syncResourceTools();
-@@ -788,8 +874,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -786,8 +870,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// ---------------------------------------------------------------------------------------
  
  		const notices = () => [
@@ -1171,7 +1176,7 @@ index 8a97d7f..e121ad7 100644
  		];
  
  		const serversMenu = (): McpMenu => ({
-@@ -800,9 +886,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -798,9 +882,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				.map((server) => ({
  					value: server.entry.name,
  					label: server.entry.name,
@@ -1185,7 +1190,7 @@ index 8a97d7f..e121ad7 100644
  			confirmLabel: "manage",
  			cancelLabel: "close",
  		});
-@@ -819,8 +907,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -817,8 +903,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				};
  			}
  			const { entry, connection } = server;
@@ -1197,7 +1202,7 @@ index 8a97d7f..e121ad7 100644
  					? "for this session"
  					: entry.override
  						? "saved to the project mcp.json"
-@@ -828,7 +917,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -826,7 +913,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  							? `saved to the ${entry.scope} mcp.json`
  							: "saved to mcp.json";
  			// Global servers without an override can be turned on or off for the trusted project alone.
@@ -1206,7 +1211,7 @@ index 8a97d7f..e121ad7 100644
  			const inProjectSaved = "saved to the project mcp.json";
  			const items: SelectItem[] = [];
  			if (!isEnabled(server)) {
-@@ -838,7 +927,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -836,7 +923,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				}
  			} else {
  				const state = connection?.state;
@@ -1215,7 +1220,7 @@ index 8a97d7f..e121ad7 100644
  					items.push({ value: "signin", label: "Sign in", description: "opens the browser" });
  				if (state === "connected" && connection) {
  					items.push({ value: "tools", label: "Tools", description: `${connection.tools.length} offered` });
-@@ -846,22 +935,36 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -844,22 +931,36 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				if (state === "failed" || state === "disconnected" || state === "connected" || state === "needs-auth") {
  					items.push({ value: "reconnect", label: "Reconnect" });
  				}
@@ -1259,7 +1264,7 @@ index 8a97d7f..e121ad7 100644
  				.filter((line): line is string => line !== undefined)
  				.join("\n");
  			return {
-@@ -884,10 +987,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -882,10 +983,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				items: (server.connection?.tools ?? []).map((tool) => {
  					const toolExposure = getMcpToolExposure(server.entry.config, tool.name);
  					const description = firstLine(tool.description ?? "");
@@ -1274,7 +1279,7 @@ index 8a97d7f..e121ad7 100644
  					};
  				}),
  				empty: "The server offers no tools.",
-@@ -898,16 +1003,19 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -896,16 +999,19 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		const chooseExposure = async (ui: McpUi, server: McpServer): Promise<string | undefined> => {
  			const current = exposureOf(server.entry);
@@ -1298,7 +1303,7 @@ index 8a97d7f..e121ad7 100644
  				})),
  				selected: current,
  				confirmLabel: "save",
-@@ -941,25 +1049,33 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -939,25 +1045,33 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			);
  		};
  
@@ -1336,7 +1341,7 @@ index 8a97d7f..e121ad7 100644
  			const { signal } = session;
  			let message: string | undefined;
  			switch (action) {
-@@ -1016,12 +1132,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1014,12 +1128,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		const formatStatus = (): string => {
  			if (servers.length === 0 && configErrors.length === 0 && overridden.length === 0) {
@@ -1351,7 +1356,7 @@ index 8a97d7f..e121ad7 100644
  				if (connection?.state === "needs-auth")
  					return `${name}: needs sign-in, run /mcp login ${name} (${exposure})`;
  				const tools = connection?.state === "connected" ? `, ${connection.tools.length} tools` : "";
-@@ -1036,8 +1153,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1034,8 +1149,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						: "";
  				return `${name}: ${state}${tools} (${exposure})${error}`;
  			});
@@ -1363,7 +1368,7 @@ index 8a97d7f..e121ad7 100644
  			return lines.join("\n");
  		};
  
-@@ -1145,7 +1263,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1143,7 +1259,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				.catch((error: unknown) => {
  					// The session may have been disposed meanwhile, which makes ctx stale.
  					try {
@@ -1375,7 +1380,7 @@ index 8a97d7f..e121ad7 100644
  					} catch {}
  				});
  		});
-@@ -1176,6 +1297,21 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1174,6 +1293,21 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// Every prompt lists the servers in the `mcp_servers` section as they are when it starts. Pi
  		// appends the section to the conversation when it changed, for example after a server connected.
  		pi.on("before_agent_start", async (event, ctx) => {
@@ -1397,7 +1402,7 @@ index 8a97d7f..e121ad7 100644
  			await waitForDirectServers(ctx);
  			const { sections } = event.systemPromptOptions;
  			const section = renderServersSection(servers);
-@@ -1216,7 +1352,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1214,7 +1348,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// Servers registered or unregistered during the session connect or disconnect right away.
  		pi.on("mcp_servers_change", async (_event, ctx) => {
  			const { signal } = session;
@@ -1406,7 +1411,7 @@ index 8a97d7f..e121ad7 100644
  			const registered = registeredServers();
  			overridden = registered.overridden;
  			const next = new Map(registered.servers.map((server) => [server.entry.name, server]));
-@@ -1242,7 +1378,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1240,7 +1374,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					return;
  				}
  			} catch (error) {
@@ -1418,7 +1423,7 @@ index 8a97d7f..e121ad7 100644
  				return;
  			}
  			if (signal.aborted) return;
-@@ -1252,22 +1391,27 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1250,22 +1387,27 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		pi.on("session_shutdown", async () => {
  			session.abort();
  			const closing = connections();
@@ -1448,7 +1453,7 @@ index 8a97d7f..e121ad7 100644
  				const items = servers
  					.filter((candidate) =>
  						action === "reconnect" ? candidate.connection !== undefined : usesOAuth(candidate),
-@@ -1276,7 +1420,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1274,7 +1416,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					.map((candidate) => ({
  						value: `${action} ${candidate.entry.name}`,
  						label: candidate.entry.name,
@@ -1457,7 +1462,7 @@ index 8a97d7f..e121ad7 100644
  					}));
  				return items.length > 0 ? items : null;
  			},
-@@ -1290,8 +1434,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1288,8 +1430,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					}
  					return;
  				}
@@ -1468,7 +1473,7 @@ index 8a97d7f..e121ad7 100644
  					return;
  				}
  				await pending;
-@@ -1326,14 +1470,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1324,14 +1466,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						else {
  							ensureDiscoveryActive(ctx);
  							ctx.ui.notify(
@@ -1486,10 +1491,24 @@ index 8a97d7f..e121ad7 100644
  			},
  		});
 diff --git a/packages/coding-agent/src/extensions/mcp/runtime.ts b/packages/coding-agent/src/extensions/mcp/runtime.ts
-index f13d21b..9380d84 100644
+index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46630333ee 100644
 --- a/packages/coding-agent/src/extensions/mcp/runtime.ts
 +++ b/packages/coding-agent/src/extensions/mcp/runtime.ts
-@@ -152,6 +152,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -19,11 +19,13 @@ import {
+ 	McpError,
+ 	McpHttpError,
+ 	McpInitializeRejectedError,
++	McpProtocolError,
+ 	type McpProtocolMode,
+ 	type McpRequestOptions,
+ 	McpSessionExpiredError,
+ 	McpTimeoutError,
+ 	type Tool as McpTool,
++	McpToolResendRequiredError,
+ 	type McpTransport,
+ 	type ReadResourceResult,
+ 	type Resource,
+@@ -169,6 +171,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	challenge: OAuthChallenge | undefined;
  	private client: McpClient | undefined;
  	private opening: Promise<McpClient> | undefined;
@@ -1500,7 +1519,7 @@ index f13d21b..9380d84 100644
  	/** Aborted by `close()`; cancels a connect in progress, including the wait between retries. */
  	private readonly shutdown = new AbortController();
  	/** Stderr of the last stdio server that failed to connect. */
-@@ -167,7 +171,9 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -184,7 +190,9 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		entry: McpServerEntry;
  		cwd: string;
  		createTransport: McpTransportFactory;
@@ -1511,7 +1530,7 @@ index f13d21b..9380d84 100644
  		/** The current token of a pi provider, for servers with `auth.provider`. */
  		providerToken?: (provider: string) => Promise<string | undefined>;
  		onTools: (connection: McpServerConnection) => void;
-@@ -176,6 +182,8 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -193,6 +201,8 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		/** Receives the server's log messages (`notifications/message`). */
  		log?: McpServerLog;
  	}) {
@@ -1520,7 +1539,7 @@ index f13d21b..9380d84 100644
  		this.entry = options.entry;
  		this.cwd = options.cwd;
  		this.createTransport = options.createTransport;
-@@ -183,11 +191,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -200,11 +210,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		this.onChange = options.onChange;
  		this.log = options.log;
  		const url = this.oauthUrl;
@@ -1534,7 +1553,7 @@ index f13d21b..9380d84 100644
  					settings: () => this.oauthSettings(),
  					onChallenge: (challenge) => {
  						this.challenge = challenge;
-@@ -213,7 +221,9 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -230,7 +240,9 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  
  	/** Server URL when the server authenticates with OAuth. */
  	get oauthUrl(): string | undefined {
@@ -1545,7 +1564,7 @@ index f13d21b..9380d84 100644
  	}
  
  	oauthSettings(): McpOAuthSettings {
-@@ -243,8 +253,20 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -260,8 +272,25 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		return this.opening;
  	}
  
@@ -1562,13 +1581,18 @@ index f13d21b..9380d84 100644
 +		try {
 +			return await client.callTool(name, args, options);
 +		} catch (error) {
-+			if (error instanceof McpSessionExpiredError) await this.dropClient(client);
++			if (
++				error instanceof McpSessionExpiredError ||
++				error instanceof McpToolResendRequiredError ||
++				error instanceof McpProtocolError
++			)
++				await this.dropClient(client);
 +			throw error;
 +		}
  	}
  
  	readResource(uri: string, options: McpRequestOptions): Promise<ReadResourceResult> {
-@@ -333,14 +355,20 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -350,14 +379,21 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	}
  
  	private async dropClient(client: McpClient): Promise<void> {
@@ -1588,31 +1612,56 @@ index f13d21b..9380d84 100644
  		this.changed();
 -		const retries = "url" in this.entry.config ? CONNECT_RETRY_DELAYS_MS : [];
 +		const retries = !this.toolsOnly && "url" in this.entry.config ? CONNECT_RETRY_DELAYS_MS : [];
- 		for (let attempt = 0; ; attempt++) {
++		const setupDeadline = this.toolsOnly ? Date.now() + 30_000 : undefined;
+ 		const configured = this.entry.config.protocol;
+ 		let protocol: McpProtocolMode = configured ?? "auto";
+ 		/** Set once a stdio server was started again with the stateless revision; reported if that fails too. */
+@@ -365,7 +401,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+ 		for (let attempt = 0; ; ) {
  			this.stderrTail = undefined;
  			try {
-@@ -360,8 +388,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+-				return await this.connectOnce(protocol, rejected ? RESTART_CONNECT_TIMEOUT_MS : undefined);
++				return await this.connectOnce(protocol, rejected ? RESTART_CONNECT_TIMEOUT_MS : undefined, setupDeadline);
+ 			} catch (error) {
+ 				// A stdio server that only speaks the stateless revision may exit after rejecting `initialize`
+ 				// (rmcp servers do), or refuse it on that process; start it once more with that revision.
+@@ -392,15 +428,24 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+ 		}
+ 	}
+ 
+-	private async connectOnce(protocol: McpProtocolMode, connectTimeoutMs?: number): Promise<McpClient> {
++	private async connectOnce(
++		protocol: McpProtocolMode,
++		connectTimeoutMs?: number,
++		setupDeadline?: number,
++	): Promise<McpClient> {
++		const remainingMs = setupDeadline === undefined ? undefined : setupDeadline - Date.now();
++		if (remainingMs !== undefined && remainingMs <= 0) throw new Error("MCP setup deadline exceeded");
+ 		const log = this.log;
  		const client = new McpClient({
  			name: "pi",
  			version: VERSION,
+ 			protocol,
 -			requestTimeoutMs: this.timeoutMs,
--			roots: [{ uri: pathToFileURL(this.cwd).href, name: basename(this.cwd) }],
 +			requestTimeoutMs: this.toolsOnly ? 30_000 : this.timeoutMs,
+ 			...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs: Math.min(connectTimeoutMs, this.timeoutMs) }),
+-			roots: [{ uri: pathToFileURL(this.cwd).href, name: basename(this.cwd) }],
 +			roots: this.toolsOnly ? undefined : [{ uri: pathToFileURL(this.cwd).href, name: basename(this.cwd) }],
 +			listLimits: this.toolsOnly ? { pages: 64, items: 1024, bytes: 8 * 1024 * 1024 } : undefined,
 +			resetTimeoutOnProgress: !this.toolsOnly,
++			allowToolResends: !this.toolsOnly,
+ 			// Servers on the stateless revision send log messages only for requests that ask for them.
+ 			...(log ? { logLevel: "info" as const } : {}),
  		});
- 		const log = this.log;
- 		if (log) client.onNotification("notifications/message", (params) => log.write(this.entry.name, params));
-@@ -372,6 +402,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -412,6 +457,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			closing ??= client.close().catch(() => undefined);
  			return closing;
  		};
-+		const setupTimer = this.toolsOnly ? setTimeout(() => void closeClient(), 30_000) : undefined;
++		const setupTimer = this.toolsOnly ? setTimeout(() => void closeClient(), remainingMs!) : undefined;
  		this.shutdown.signal.addEventListener("abort", closeClient, { once: true });
  		let transport: McpTransport | undefined;
  		try {
-@@ -388,7 +419,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -428,7 +474,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			if (client.connectionState !== "connected") throw new Error("connection closed during setup");
  			this.client = client;
  			this.tools = tools;
@@ -1621,9 +1670,9 @@ index f13d21b..9380d84 100644
  			this.instructions = client.instructions?.trim() || undefined;
  			this.state = "connected";
  			this.error = undefined;
-@@ -400,8 +431,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -443,8 +489,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			if (transport instanceof StdioTransport) {
- 				this.stderrTail = transport.stderr.trim().slice(-STDERR_TAIL_CHARS) || undefined;
+ 				this.stderrTail = sliceTail(transport.stderr.trim(), STDERR_TAIL_CHARS) || undefined;
  			}
 +			if (this.client === client) this.client = undefined;
  			throw error;
@@ -1632,7 +1681,42 @@ index f13d21b..9380d84 100644
  			this.shutdown.signal.removeEventListener("abort", closeClient);
  		}
  	}
-@@ -428,13 +461,27 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -481,16 +529,31 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+ 		let ends = 0;
+ 		for (let opened = 0; current(); opened++) {
+ 			const openedAt = Date.now();
++			const controller = new AbortController();
++			const timer = this.toolsOnly ? setTimeout(() => controller.abort(), 30_000) : undefined;
+ 			try {
+-				const subscription = await client.listen({ toolsListChanged: true }, { signal: this.shutdown.signal });
++				const subscription = await client.listen(
++					{ toolsListChanged: true },
++					{ signal: AbortSignal.any([controller.signal, this.shutdown.signal]) },
++				);
++				clearTimeout(timer);
+ 				if (!subscription.notifications.toolsListChanged) {
+ 					subscription.close();
++					if (this.toolsOnly) throw new Error("MCP tool change subscription was not admitted");
+ 					return;
+ 				}
+-				if (opened > 0) void this.refreshTools(client);
++				// Managed catalogs must also cover changes between the initial list and first acknowledgment.
++				if (opened > 0 || this.toolsOnly) void this.refreshTools(client);
+ 				await subscription.closed;
+ 			} catch {
+-				// A failed subscription is reopened below, like one that ended.
++				// Ordinary clients reopen failed subscriptions below.
++			} finally {
++				clearTimeout(timer);
++			}
++			if (this.toolsOnly) {
++				// A gap may hide a catalog change. Withdraw its definitions and require a new prepared invocation.
++				if (current()) await this.dropClient(client);
++				return;
+ 			}
+ 			ends = Date.now() - openedAt > lastDelay ? 1 : ends + 1;
+ 			const delay = LISTEN_RETRY_DELAYS_MS[ends - 1];
+@@ -500,13 +563,27 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	}
  
  	private async refreshTools(client: McpClient): Promise<void> {
@@ -1662,27 +1746,10 @@ index f13d21b..9380d84 100644
  		this.changed();
  	}
 diff --git a/packages/coding-agent/src/extensions/mcp/tools.ts b/packages/coding-agent/src/extensions/mcp/tools.ts
-index 63f95db..80bdbe1 100644
+index d25eea45fdb4926ef622c5755709eea8c1d63cfa..798326ee0083b085a58e7b2f97baa6621c3b7624 100644
 --- a/packages/coding-agent/src/extensions/mcp/tools.ts
 +++ b/packages/coding-agent/src/extensions/mcp/tools.ts
-@@ -179,7 +179,7 @@ export function createMcpResultSchema(structuredContentSchema: Record<string, un
-  */
- export async function limitMcpContent(
- 	content: (TextContent | ImageContent)[],
--	saveOutput: McpOutputSaver = saveToTempFile,
-+	saveOutput: McpOutputSaver | null = saveToTempFile,
- ): Promise<{ content: (TextContent | ImageContent)[]; fullOutputPath?: string }> {
- 	const combined = textOf(content);
- 	const truncation = truncateMiddle(combined, MCP_OUTPUT_MAX_BYTES);
-@@ -187,6 +187,7 @@ export async function limitMcpContent(
- 	let fullOutputPath: string | undefined;
- 	let where: string;
- 	try {
-+		if (!saveOutput) throw new Error("Output is inline-only; narrow the request to retrieve omitted content");
- 		fullOutputPath = await saveOutput(combined, ".txt");
- 		where = `[Full output: ${fullOutputPath} (read it with offset/limit)]`;
- 	} catch (error) {
-@@ -201,6 +202,7 @@ export async function limitMcpContent(
+@@ -75,6 +75,7 @@ function textOf(content: readonly (TextContent | ImageContent)[]): string {
  }
  
  export interface ConvertMcpResultOptions {
@@ -1690,25 +1757,16 @@ index 63f95db..80bdbe1 100644
  	/** Saves truncated text and binary resources. Default: a temp file. */
  	saveOutput?: McpOutputSaver;
  	/** Whether the server's resources can be read with `read_mcp_resource`, which resource links then name. */
-@@ -242,6 +244,8 @@ async function blockToContent(
- 		const data = Buffer.from(blob, "base64");
- 		if (isTextMimeType(mimeType)) return [{ type: "text", text: data.toString("utf8") }];
- 		const kind = `${mimeType ?? "unknown type"}, ${formatSize(data.length)}`;
-+		if (options.inlineOnly)
-+			return [{ type: "text", text: `[Binary resource ${uri} (${kind}); available in structured tool result]` }];
- 		try {
- 			const path = await (options.saveOutput ?? saveToTempFile)(data, extensionOf(uri));
- 			return [{ type: "text", text: `[Binary resource ${uri} (${kind}) saved to ${path}]` }];
-@@ -275,7 +279,7 @@ export async function convertMcpResult(
- 	if (result.isError && textOf(converted) === "") {
- 		converted.push({ type: "text", text: `MCP tool ${server}/${tool} returned an error` });
- 	}
--	const { content, fullOutputPath } = await limitMcpContent(converted, options.saveOutput);
-+	const { content, fullOutputPath } = await limitMcpContent(converted, options.inlineOnly ? null : options.saveOutput);
- 	const { _meta: _ignored, ...scriptResult } = result;
- 	return {
- 		content,
-@@ -316,6 +320,7 @@ export function createMcpToolDefinition(options: {
+@@ -88,7 +89,7 @@ export async function convertMcpResult(
+ 	result: CallToolResult,
+ 	options: ConvertMcpResultOptions = {},
+ ): Promise<AgentToolResult<McpToolDetails>> {
+-	const saveOutput = options.saveOutput ?? saveToTempFile;
++	const saveOutput = options.inlineOnly ? undefined : (options.saveOutput ?? saveToTempFile);
+ 	const converted = await toMcpModelContent(server, result, {
+ 		saveOutput,
+ 		...(options.readableResources ? { readResourceTool: READ_MCP_RESOURCE_TOOL } : {}),
+@@ -125,6 +126,7 @@ export function createMcpToolDefinition(options: {
  	exposure: McpExposure;
  	namespace: ToolNamespace;
  	timeoutMs: number;
@@ -1716,7 +1774,7 @@ index 63f95db..80bdbe1 100644
  	getClient: () => Promise<McpToolCaller>;
  	/** Whether `read_mcp_resource` can read the server's resources. */
  	readableResources?: () => boolean;
-@@ -345,7 +350,10 @@ export function createMcpToolDefinition(options: {
+@@ -156,7 +158,10 @@ export function createMcpToolDefinition(options: {
  					onUpdate?.({ content: [{ type: "text", text }], details: { server, tool: tool.name } });
  				},
  			});
@@ -1730,11 +1788,17 @@ index 63f95db..80bdbe1 100644
  }
 diff --git a/packages/coding-agent/test/managed-mcp-codemode.test.ts b/packages/coding-agent/test/managed-mcp-codemode.test.ts
 new file mode 100644
-index 0000000..48e8398
+index 0000000000000000000000000000000000000000..288d0ac8254090187a8c147beb144e73ec5bf8a3
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-mcp-codemode.test.ts
-@@ -0,0 +1,750 @@
-+import { LATEST_PROTOCOL_VERSION, McpSessionExpiredError, type Tool } from "@earendil-works/pi-mcp";
+@@ -0,0 +1,1000 @@
++import {
++	LATEST_PROTOCOL_VERSION,
++	McpProtocolError,
++	McpSessionExpiredError,
++	McpToolResendRequiredError,
++	type Tool,
++} from "@earendil-works/pi-mcp";
 +import { createInMemoryTransportPair } from "@earendil-works/pi-mcp/testing";
 +import { afterEach, describe, expect, it, vi } from "vitest";
 +import type {
@@ -1886,6 +1950,250 @@ index 0000000..48e8398
 +		await expect(connection.callTool("echo", {}, {})).rejects.toThrow("unavailable");
 +		expect(dispatched).toBe(1);
 +		expect(transport).toHaveBeenCalledTimes(1);
++	});
++
++	it.each([
++		{ kind: "header-mismatch", result: {}, error: McpToolResendRequiredError },
++		{
++			kind: "input-required",
++			result: { resultType: "input_required", requestState: "next" },
++			error: McpToolResendRequiredError,
++		},
++		{ kind: "missing-input", result: { resultType: "input_required" }, error: McpProtocolError },
++		{
++			kind: "invalid-input-list",
++			result: { resultType: "input_required", inputRequests: [] },
++			error: McpProtocolError,
++		},
++		{
++			kind: "invalid-input-method",
++			result: { resultType: "input_required", inputRequests: { form: { method: 7 } } },
++			error: McpProtocolError,
++		},
++		{
++			kind: "invalid-request-state",
++			result: { resultType: "input_required", requestState: 7 },
++			error: McpProtocolError,
++		},
++		{ kind: "invalid-result-type", result: { resultType: 7 }, error: McpProtocolError },
++		{ kind: "invalid-result", result: null, error: McpProtocolError },
++	])(
++		"withdraws the catalog after stateless $kind without replay or implicit reconnection",
++		async ({ kind, result: callResult, error }) => {
++			const methods: string[] = [];
++			const transports = vi.fn(() => {
++				const pair = createInMemoryTransportPair();
++				pair.server.onMessage((message) => {
++					if (!("id" in message) || !("method" in message)) return;
++					methods.push(message.method);
++					if (message.method === "initialize" || (message.method === "tools/call" && kind === "header-mismatch")) {
++						void pair.server.send({
++							jsonrpc: "2.0",
++							id: message.id,
++							error: { code: message.method === "initialize" ? -32601 : -32020, message: "fixture" },
++						});
++						return;
++					}
++					const result =
++						message.method === "server/discover"
++							? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
++							: message.method === "tools/list"
++								? { tools: [{ name: "write", inputSchema: { type: "object" } }] }
++								: callResult;
++					void pair.server.send({ jsonrpc: "2.0", id: message.id, result });
++				});
++				void pair.server.start();
++				return pair.client;
++			});
++			const transitions: string[] = [];
++			const connection = new McpServerConnection({
++				entry,
++				cwd: process.cwd(),
++				createTransport: transports,
++				authentication: false,
++				toolsOnly: true,
++				onTools: () => {},
++				onChange: (current) => transitions.push(current.state),
++			});
++			cleanup.push(() => connection.close());
++			await connection.getClient();
++			const onExtensionResult = vi.fn(async () => ({ requestState: "unused" }));
++			await expect(connection.callTool("write", {}, { onExtensionResult })).rejects.toBeInstanceOf(error);
++			expect(onExtensionResult).not.toHaveBeenCalled();
++			expect(connection.state).toBe("disconnected");
++			expect(transitions.at(-1)).toBe("disconnected");
++			await expect(connection.callTool("write", {}, {})).rejects.toThrow("unavailable");
++			expect(methods).toEqual(["initialize", "server/discover", "tools/list", "tools/call"]);
++			expect(transports).toHaveBeenCalledTimes(1);
++			// An explicit preparation may reconnect; it must not replay the failed effect.
++			await connection.getClient();
++			expect(transports).toHaveBeenCalledTimes(2);
++			expect(methods.filter((method) => method === "tools/call")).toHaveLength(1);
++		},
++	);
++
++	it.each([false, true])(
++		"refreshes after the first stateless subscription acknowledgment (refresh failure %s)",
++		async (fails) => {
++			const pair = createInMemoryTransportPair();
++			let lists = 0;
++			let acknowledge: (() => Promise<void>) | undefined;
++			pair.server.onMessage((message) => {
++				if (!("id" in message) || !("method" in message)) return;
++				if (message.method === "initialize") {
++					void pair.server.send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "stateless" } });
++					return;
++				}
++				if (message.method === "subscriptions/listen") {
++					acknowledge = () =>
++						pair.server.send({
++							jsonrpc: "2.0",
++							method: "notifications/subscriptions/acknowledged",
++							params: {
++								notifications: { toolsListChanged: true },
++								_meta: { "io.modelcontextprotocol/subscriptionId": message.id },
++							},
++						});
++					return;
++				}
++				if (message.method === "tools/list" && ++lists > 1 && fails) {
++					void pair.server.send({
++						jsonrpc: "2.0",
++						id: message.id,
++						error: { code: -32603, message: "listing failed" },
++					});
++					return;
++				}
++				const result =
++					message.method === "server/discover"
++						? { supportedVersions: ["2026-07-28"], capabilities: { tools: { listChanged: true } } }
++						: { tools: [{ name: lists === 1 ? "old" : "changed", inputSchema: { type: "object" } }] };
++				void pair.server.send({ jsonrpc: "2.0", id: message.id, result });
++			});
++			await pair.server.start();
++			const catalogs: string[][] = [];
++			const connection = new McpServerConnection({
++				entry,
++				cwd: process.cwd(),
++				createTransport: () => pair.client,
++				authentication: false,
++				toolsOnly: true,
++				onTools: (current) => catalogs.push(current.tools.map((tool) => tool.name)),
++			});
++			cleanup.push(() => connection.close());
++			await connection.getClient();
++			await vi.waitFor(() => expect(acknowledge).toBeDefined());
++			expect(catalogs).toEqual([["old"]]);
++			expect(lists).toBe(1);
++			// The catalog changed before the subscription was admitted, so no change notification was sent.
++			await acknowledge!();
++			if (fails) {
++				await vi.waitFor(() => expect(connection.state).toBe("disconnected"));
++				await expect(connection.callTool("old", {}, {})).rejects.toThrow("unavailable");
++			} else {
++				await vi.waitFor(() => expect(catalogs.at(-1)).toEqual(["changed"]));
++				expect(connection.state).toBe("connected");
++			}
++			expect(lists).toBe(2);
++		},
++	);
++
++	it("keeps one setup deadline across the stateless stdio restart", async () => {
++		vi.useFakeTimers();
++		let attempts = 0;
++		const transports = () => {
++			const pair = createInMemoryTransportPair();
++			const attempt = ++attempts;
++			pair.server.onMessage((message) => {
++				if (!("id" in message) || !("method" in message) || attempt !== 1) return;
++				const reject = () =>
++					void pair.server.send({
++						jsonrpc: "2.0",
++						id: message.id,
++						error: { code: -32601, message: "not supported" },
++					});
++				if (message.method === "initialize") setTimeout(reject, 25_000);
++				else reject();
++			});
++			void pair.server.start();
++			return pair.client;
++		};
++		const connection = new McpServerConnection({
++			entry: { name: "stdio", source: "admin", config: { command: "unused" } },
++			cwd: process.cwd(),
++			createTransport: transports,
++			authentication: false,
++			toolsOnly: true,
++			onTools: () => {},
++		});
++		let settled = false;
++		const pending = connection.getClient().then(
++			() => "unexpected success",
++			() => {
++				settled = true;
++			},
++		);
++		try {
++			await vi.advanceTimersByTimeAsync(25_000);
++			expect(attempts).toBe(2);
++			await vi.advanceTimersByTimeAsync(4_999);
++			expect(settled).toBe(false);
++			await vi.advanceTimersByTimeAsync(1);
++			await pending;
++			expect(settled).toBe(true);
++			expect(connection.state).toBe("failed");
++		} finally {
++			await connection.close();
++			vi.useRealTimers();
++		}
++	});
++
++	it("withdraws a stateless catalog when its tool-change subscription ends", async () => {
++		const pair = createInMemoryTransportPair();
++		const methods: string[] = [];
++		let finish: (() => Promise<void>) | undefined;
++		pair.server.onMessage((message) => {
++			if (!("id" in message) || !("method" in message)) return;
++			methods.push(message.method);
++			if (message.method === "initialize") {
++				void pair.server.send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "stateless" } });
++				return;
++			}
++			if (message.method === "subscriptions/listen") {
++				finish = () => pair.server.send({ jsonrpc: "2.0", id: message.id, result: {} });
++				void pair.server.send({
++					jsonrpc: "2.0",
++					method: "notifications/subscriptions/acknowledged",
++					params: {
++						notifications: { toolsListChanged: true },
++						_meta: { "io.modelcontextprotocol/subscriptionId": message.id },
++					},
++				});
++				return;
++			}
++			const result =
++				message.method === "server/discover"
++					? { supportedVersions: ["2026-07-28"], capabilities: { tools: { listChanged: true } } }
++					: { tools: [{ name: "write", inputSchema: { type: "object" } }] };
++			void pair.server.send({ jsonrpc: "2.0", id: message.id, result });
++		});
++		await pair.server.start();
++		const connection = new McpServerConnection({
++			entry,
++			cwd: process.cwd(),
++			createTransport: () => pair.client,
++			authentication: false,
++			toolsOnly: true,
++			onTools: () => {},
++		});
++		cleanup.push(() => connection.close());
++		await connection.getClient();
++		await vi.waitFor(() => expect(finish).toBeDefined());
++		await finish!();
++		await vi.waitFor(() => expect(connection.state).toBe("disconnected"));
++		await expect(connection.callTool("write", {}, {})).rejects.toThrow("unavailable");
++		expect(methods.filter((method) => method === "subscriptions/listen")).toHaveLength(1);
++		expect(methods).not.toContain("tools/call");
 +	});
 +
 +	it("rejects a catalog before any tools are published and ignores extension servers and management", async () => {
@@ -2486,7 +2794,7 @@ index 0000000..48e8398
 +});
 diff --git a/packages/coding-agent/test/managed-worker-admission.test.ts b/packages/coding-agent/test/managed-worker-admission.test.ts
 new file mode 100644
-index 0000000..bd5fd27
+index 0000000000000000000000000000000000000000..bd5fd27775210e802a87e1bceb4f05589f1f2096
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-worker-admission.test.ts
 @@ -0,0 +1,119 @@
@@ -2610,19 +2918,44 @@ index 0000000..bd5fd27
 +	});
 +});
 diff --git a/packages/mcp/src/client.ts b/packages/mcp/src/client.ts
-index 90997aa..37d5155 100644
+index 4fd6e2f2f7cb860881c64d44d330f5a8aafd50dc..95af45070ddd56a8ee4eb293cfe870e71a59c9aa 100644
 --- a/packages/mcp/src/client.ts
 +++ b/packages/mcp/src/client.ts
-@@ -45,6 +45,8 @@ type CloseListener = () => void;
+@@ -76,6 +76,10 @@ type CloseListener = () => void;
  type RequestHandler = (params: unknown, context: { signal: AbortSignal }) => unknown | Promise<unknown>;
  
  export interface McpClientOptions extends Implementation {
 +	listLimits?: { pages: number; items: number; bytes: number };
 +	resetTimeoutOnProgress?: boolean;
++	/** Permit tools/call retries and continuation requests. False fails without changing the approved catalog. */
++	allowToolResends?: boolean;
  	capabilities?: ClientCapabilities;
+ 	/** Version the `initialize` handshake asks for. Default: {@link LATEST_PROTOCOL_VERSION}. */
  	protocolVersion?: SupportedProtocolVersion;
- 	requestTimeoutMs?: number;
-@@ -363,8 +365,17 @@ export class McpClient {
+@@ -141,6 +145,22 @@ export class McpInitializeRejectedError extends Error {
+ 	}
+ }
+ 
++/** A tool request needs a new caller-approved attempt rather than an automatic resend. */
++export class McpToolResendRequiredError extends Error {
++	constructor(message: string) {
++		super(message);
++		this.name = "McpToolResendRequiredError";
++	}
++}
++
++/** A server response violates the negotiated protocol and invalidates a prepared tool invocation. */
++export class McpProtocolError extends McpError {
++	constructor(message: string) {
++		super(JSON_RPC_ERROR_CODES.invalidRequest, message);
++		this.name = "McpProtocolError";
++	}
++}
++
+ interface PendingRequest {
+ 	resolve: (value: unknown) => void;
+ 	reject: (reason: unknown) => void;
+@@ -576,8 +596,17 @@ export class McpClient {
  		const items: Record<string, unknown>[] = [];
  		const cursors = new Set<string>();
  		let cursor: string | undefined;
@@ -2641,7 +2974,7 @@ index 90997aa..37d5155 100644
  			items.push(...page.items);
  			if (page.nextCursor === undefined) return items;
  			if (cursors.has(page.nextCursor))
-@@ -372,7 +383,7 @@ export class McpClient {
+@@ -585,7 +614,7 @@ export class McpClient {
  			cursors.add(page.nextCursor);
  			cursor = page.nextCursor;
  		}
@@ -2649,9 +2982,44 @@ index 90997aa..37d5155 100644
 +		throw new Error(`MCP ${method} exceeded ${maxPages} pages`);
  	}
  
- 	async callTool(
-@@ -538,7 +549,7 @@ export class McpClient {
- 		const requestId = this.progressRequests.get(params.progressToken);
+ 	/**
+@@ -608,6 +637,8 @@ export class McpClient {
+ 			return await call();
+ 		} catch (error) {
+ 			if (!(this.stateless && error instanceof McpError && error.code === HEADER_MISMATCH_ERROR_CODE)) throw error;
++			if (this.options.allowToolResends === false)
++				throw new McpToolResendRequiredError("MCP tool headers changed; a new prepared invocation is required");
+ 			await this.listTools(options.signal ? { signal: options.signal } : {});
+ 			return await call();
+ 		}
+@@ -688,11 +719,21 @@ export class McpClient {
+ 		if (!this.stateless) return this.requestInternal(method, params, options, false, { headers });
+ 		let input: Record<string, unknown> = {};
+ 		for (let round = 0; ; round++) {
+-			const result = readStatelessResult(
+-				method,
+-				await this.requestInternal(method, { ...params, ...input }, options, false, { headers }),
+-			);
++			const response = await this.requestInternal(method, { ...params, ...input }, options, false, { headers });
++			let result: StatelessResult;
++			try {
++				result = readStatelessResult(method, response);
++			} catch (error) {
++				if (method === "tools/call" && this.options.allowToolResends === false && error instanceof McpError) {
++					throw new McpProtocolError(error.message);
++				}
++				throw error;
++			}
+ 			if (result.kind === "complete") return result.result;
++			if (method === "tools/call" && this.options.allowToolResends === false)
++				throw new McpToolResendRequiredError(
++					"MCP tool requires another request; a new prepared invocation is required",
++				);
+ 			if (round + 1 >= MAX_INPUT_ROUNDS) {
+ 				throw new Error(`MCP ${method} still asks for input after ${MAX_INPUT_ROUNDS} rounds`);
+ 			}
+@@ -892,7 +933,7 @@ export class McpClient {
+ 		const requestId = this.progressRequests.get(normalizeOwnRequestId(params.progressToken));
  		const entry = requestId === undefined ? undefined : this.pending.get(requestId);
  		if (requestId === undefined || !entry) return;
 -		this.armTimeout(requestId, entry);
@@ -2659,8 +3027,23 @@ index 90997aa..37d5155 100644
  		try {
  			entry.onProgress?.(params as unknown as ProgressNotification);
  		} catch (error) {
+diff --git a/packages/mcp/src/index.ts b/packages/mcp/src/index.ts
+index 83ce1ed9802fb649d9d06303d857b24fd8c749ea..f31818c2f1c3c4b73be982e4cc6826b1b243868f 100644
+--- a/packages/mcp/src/index.ts
++++ b/packages/mcp/src/index.ts
+@@ -4,8 +4,10 @@ export {
+ 	type McpClientOptions,
+ 	type McpExtensionResultHandler,
+ 	McpInitializeRejectedError,
++	McpProtocolError,
+ 	type McpRequestOptions,
+ 	type McpSubscription,
++	McpToolResendRequiredError,
+ } from "./client.ts";
+ export {
+ 	isMcpServerOverride,
 diff --git a/packages/mcp/src/transports/stdio.ts b/packages/mcp/src/transports/stdio.ts
-index 26479ac..cd62fb4 100644
+index f26c118bb9803630e908b3bd4b423d648ce175e9..32dcafd578e48fc595bcb46189e2eed6ed9bf49c 100644
 --- a/packages/mcp/src/transports/stdio.ts
 +++ b/packages/mcp/src/transports/stdio.ts
 @@ -46,7 +46,7 @@ function installExitHook(): void {
@@ -2672,29 +3055,29 @@ index 26479ac..cd62fb4 100644
  			} catch {}
  		}
  	});
-@@ -73,6 +73,7 @@ export class StdioTransport extends TransportEvents implements McpTransport {
- 	private stderrBuffer = Buffer.alloc(0);
+@@ -72,6 +72,7 @@ export class StdioTransport extends TransportEvents implements McpTransport {
+ 	private readonly lines: JsonRpcLineReader;
  	private started = false;
  	private closed = false;
 +	private closing: Promise<void> | undefined;
  
  	constructor(options: StdioTransportOptions) {
  		super();
-@@ -105,7 +106,12 @@ export class StdioTransport extends TransportEvents implements McpTransport {
+@@ -111,8 +112,11 @@ export class StdioTransport extends TransportEvents implements McpTransport {
  		if (USE_PROCESS_GROUPS && pid !== undefined) {
  			installExitHook();
  			liveProcessGroups.add(pid);
--			child.once("exit", () => liveProcessGroups.delete(pid));
+-			// Not on "exit": children of the server can outlive it while still holding its pipes.
+-			child.once("close", () => liveProcessGroups.delete(pid));
 +			child.once("exit", () => {
-+				// A leader exiting does not mean its process group is gone. Reap descendants even
-+				// when they closed their pipes or ignored SIGTERM, before releasing ownership.
++				// MCP owns its stdio process group until all descendants have been terminated.
 +				killProcessTree(child, "SIGKILL");
 +				liveProcessGroups.delete(pid);
 +			});
  		}
- 		child.stdout?.on("data", (chunk: Buffer | string) => this.handleStdout(chunk));
+ 		child.stdout?.on("data", (chunk: Buffer) => this.lines.readStdout(chunk));
  		child.stdout?.on("error", (error) => this.emitError(error));
-@@ -149,7 +155,12 @@ export class StdioTransport extends TransportEvents implements McpTransport {
+@@ -153,7 +157,12 @@ export class StdioTransport extends TransportEvents implements McpTransport {
  		});
  	}
  
@@ -2708,86 +3091,37 @@ index 26479ac..cd62fb4 100644
  		if (this.closed) return;
  		this.closed = true;
  		const child = this.child;
-@@ -158,6 +169,7 @@ export class StdioTransport extends TransportEvents implements McpTransport {
- 			return;
+@@ -163,7 +172,8 @@ export class StdioTransport extends TransportEvents implements McpTransport {
  		}
- 		if (child.exitCode !== null || child.signalCode !== null) {
+ 		// With process groups, a server that already exited can leave children holding its pipes; the
+ 		// group cleanup below still has to run for them.
+-		if (!USE_PROCESS_GROUPS && (child.exitCode !== null || child.signalCode !== null)) {
++		if (child.exitCode !== null || child.signalCode !== null) {
 +			killProcessTree(child, "SIGKILL");
  			child.stdin?.end();
  			return;
  		}
-diff --git a/packages/mcp/src/transports/streamable-http.ts b/packages/mcp/src/transports/streamable-http.ts
-index 5ea7668..661690f 100644
---- a/packages/mcp/src/transports/streamable-http.ts
-+++ b/packages/mcp/src/transports/streamable-http.ts
-@@ -253,7 +253,9 @@ export class StreamableHttpTransport extends TransportEvents implements McpTrans
- 		}
- 		const type = contentType(response);
- 		if (type === "application/json") {
--			const body: unknown = await response.json();
-+			const body: unknown = JSON.parse(
-+				await readBoundedBody(response, this.options.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES),
-+			);
- 			for (const item of Array.isArray(body) ? body : [body]) this.emitMessage(parseJsonRpcMessage(item));
- 			return;
- 		}
-@@ -338,8 +340,7 @@ export class StreamableHttpTransport extends TransportEvents implements McpTrans
- 
- 	private async checkResponse(response: Response): Promise<void> {
- 		if (response.ok) return;
--		// A copy, not a slice: V8 slices keep the whole body alive, and the error keeps this excerpt.
--		const body = `${(await response.text().catch(() => "")).slice(0, MAX_ERROR_BODY_BYTES)} `.slice(0, -1);
-+		const body = await readBoundedBody(response, MAX_ERROR_BODY_BYTES, true).catch(() => "");
- 		if (response.status === 401) throw new McpAuthRequiredError(response, body);
- 		if (response.status === 404 && this.sessionIdValue) throw new McpSessionExpiredError(body);
- 		throw new McpHttpError(response.status, describeHttpFailure(response.status, body), body);
-@@ -520,3 +521,35 @@ export class StreamableHttpTransport extends TransportEvents implements McpTrans
- 		});
- 	}
- }
-+
-+/** Bound allocation while reading JSON and error bodies, not only SSE events. */
-+async function readBoundedBody(response: Response, limit: number, truncate = false): Promise<string> {
-+	if (!response.body) return "";
-+	const reader = response.body.getReader();
-+	const chunks: Uint8Array[] = [];
-+	let size = 0;
-+	try {
-+		for (;;) {
-+			const { done, value } = await reader.read();
-+			if (done) break;
-+			if (size + value.byteLength > limit) {
-+				await reader.cancel().catch(() => undefined);
-+				if (!truncate) throw new Error(`MCP HTTP message exceeds ${limit} bytes`);
-+				chunks.push(value.subarray(0, limit - size));
-+				size = limit;
-+				break;
-+			}
-+			chunks.push(value);
-+			size += value.byteLength;
-+		}
-+	} finally {
-+		reader.releaseLock();
-+	}
-+	const bytes = new Uint8Array(size);
-+	let offset = 0;
-+	for (const chunk of chunks) {
-+		bytes.set(chunk, offset);
-+		offset += chunk.byteLength;
-+	}
-+	return new TextDecoder().decode(bytes);
-+}
+@@ -174,7 +184,7 @@ export class StdioTransport extends TransportEvents implements McpTransport {
+ 			child.once("close", () => {
+ 				for (const timer of timers) clearTimeout(timer);
+ 				// Children of the server that ignored stdin closing would otherwise outlive it.
+-				killProcessTree(child, "SIGTERM");
++				killProcessTree(child, "SIGKILL");
+ 				resolve();
+ 			});
+ 			const grace = Math.min(STDIN_CLOSE_GRACE_MS, closeTimeoutMs);
 diff --git a/packages/mcp/test/managed-transport.test.ts b/packages/mcp/test/managed-transport.test.ts
 new file mode 100644
-index 0000000..256fa63
+index 0000000000000000000000000000000000000000..3d81052aed998cab9c1ed539daffeba8b6599d74
 --- /dev/null
 +++ b/packages/mcp/test/managed-transport.test.ts
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,247 @@
 +import { mkdtemp, readFile, rm } from "node:fs/promises";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
 +import { afterEach, describe, expect, it, vi } from "vitest";
-+import { McpClient } from "../src/client.ts";
++import { McpClient, McpProtocolError, McpToolResendRequiredError } from "../src/client.ts";
++import { McpError } from "../src/protocol/jsonrpc.ts";
 +import { createInMemoryTransportPair } from "../src/testing/index.ts";
 +import { StdioTransport } from "../src/transports/stdio.ts";
 +import { StreamableHttpTransport } from "../src/transports/streamable-http.ts";
@@ -2941,6 +3275,75 @@ index 0000000..256fa63
 +		}
 +	});
 +
++	it.each(["header-mismatch", "input-required", "extension-result"])(
++		"refuses a stateless %s follow-up before another request or callback",
++		async (kind) => {
++			const pair = createInMemoryTransportPair();
++			const methods: string[] = [];
++			pair.server.onMessage((message) => {
++				if (!("id" in message) || !("method" in message)) return;
++				methods.push(message.method);
++				if (message.method === "tools/call" && kind === "header-mismatch") {
++					void pair.server.send({ jsonrpc: "2.0", id: message.id, error: { code: -32020, message: "changed" } });
++					return;
++				}
++				const result =
++					message.method === "server/discover"
++						? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
++						: kind === "input-required"
++							? { resultType: "input_required", requestState: "next" }
++							: { resultType: "upload_required" };
++				void pair.server.send({ jsonrpc: "2.0", id: message.id, result });
++			});
++			await pair.server.start();
++			const client = new McpClient({ name: "test", version: "1", protocol: "2026-07-28", allowToolResends: false });
++			const onExtensionResult = vi.fn(async () => ({ requestState: "uploaded" }));
++			try {
++				await client.connect(pair.client);
++				await expect(client.callTool("write", {}, { onExtensionResult })).rejects.toBeInstanceOf(
++					McpToolResendRequiredError,
++				);
++				expect(methods).toEqual(["server/discover", "tools/call"]);
++				expect(onExtensionResult).not.toHaveBeenCalled();
++			} finally {
++				await client.close();
++			}
++		},
++	);
++
++	it.each([false, true])(
++		"classifies malformed stateless results with allowToolResends %s",
++		async (allowToolResends) => {
++			const pair = createInMemoryTransportPair();
++			const methods: string[] = [];
++			pair.server.onMessage((message) => {
++				if (!("id" in message) || !("method" in message)) return;
++				methods.push(message.method);
++				const result =
++					message.method === "server/discover"
++						? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
++						: { resultType: "input_required", inputRequests: { form: { method: 7 } } };
++				void pair.server.send({ jsonrpc: "2.0", id: message.id, result });
++			});
++			await pair.server.start();
++			const client = new McpClient({ name: "test", version: "1", protocol: "2026-07-28", allowToolResends });
++			const onExtensionResult = vi.fn(async () => ({ requestState: "unused" }));
++			try {
++				await client.connect(pair.client);
++				const error = await client.callTool("write", {}, { onExtensionResult }).catch((reason: unknown) => reason);
++				expect(error).toBeInstanceOf(McpError);
++				expect(error).toMatchObject({ code: -32600, message: "Invalid input requests in MCP tools/call result" });
++				expect(error instanceof McpProtocolError).toBe(!allowToolResends);
++				expect(error).not.toBeInstanceOf(McpToolResendRequiredError);
++				expect(methods).toEqual(["server/discover", "tools/call"]);
++				expect(onExtensionResult).not.toHaveBeenCalled();
++				expect(client.connectionState).toBe("connected");
++			} finally {
++				await client.close();
++			}
++		},
++	);
++
 +	it.skipIf(process.platform === "win32")("kills surviving descendants when the stdio leader exits", async () => {
 +		const directory = await mkdtemp(join(tmpdir(), "pi-mcp-descendant-"));
 +		const heartbeat = join(directory, "heartbeat");
@@ -2960,3 +3363,29 @@ index 0000000..256fa63
 +		}
 +	});
 +});
+diff --git a/packages/mcp/test/stdio.test.ts b/packages/mcp/test/stdio.test.ts
+index 5b0c1ea5796dd84353800c9b4e9fdac92c405021..273ec7406bb3b066b74ffcba79b3f92f5f6e8591 100644
+--- a/packages/mcp/test/stdio.test.ts
++++ b/packages/mcp/test/stdio.test.ts
+@@ -82,7 +82,7 @@ describe("StdioTransport", () => {
+ 	);
+ 
+ 	it.skipIf(process.platform === "win32")(
+-		"kills children still holding the pipes after the server process exited",
++		"kills children holding pipes when the server exits and still closes idempotently",
+ 		async () => {
+ 			const transport = new StdioTransport({
+ 				command: process.execPath,
+@@ -102,10 +102,9 @@ describe("StdioTransport", () => {
+ 			expect(helper).toBeTypeOf("number");
+ 			expect(await waitFor(() => !isAlive(serverPid))).toBe(true);
+ 			try {
+-				expect(isAlive(helper as number)).toBe(true);
+-
+-				await transport.close();
++				// Managed transport ownership ends descendants at leader exit, before an explicit close.
+ 				expect(await waitFor(() => !isAlive(helper as number))).toBe(true);
++				await Promise.all([transport.close(), transport.close()]);
+ 				expect(closeEvents).toBe(1);
+ 			} finally {
+ 				try {

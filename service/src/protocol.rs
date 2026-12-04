@@ -28,7 +28,7 @@ impl Error {
             "authentication_required" => "Service authentication is required",
             "admission_denied" => "Request is not admitted for this listener or audit session",
             "incompatible_client" => {
-                "Requires service API 1, policy schema 16, model schema pi-1.5.0 and the listener platform; contact the administrator for a matching distribution"
+                "Requires service API 1, policy schema 16, model schema pi-1.8.0 and the listener platform; contact the administrator for a matching distribution"
             }
             "audit_disabled" => "This listener does not admit new audit sessions",
             "unknown_audit_session" => "Audit session is no longer available",
@@ -200,7 +200,7 @@ impl Request {
                     return Err(Error("request_too_large"));
                 }
                 if *policy_schema != 16
-                    || model_schema != "pi-1.5.0"
+                    || model_schema != "pi-1.8.0"
                     || !["linux", "darwin"].contains(&client.platform.as_str())
                     || !["x64", "arm64"].contains(&client.architecture.as_str())
                 {
@@ -411,6 +411,27 @@ pub(crate) fn toml_json(value: toml::Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn model_schema_matches_the_pinned_client_for_policy_requests() {
+        for operation in ["bootstrap", "policy_inspect"] {
+            let mut value = json!({
+                "version": 1,
+                "request_id": "1".repeat(32),
+                "operation": operation,
+                "policy_schema": 16,
+                "model_schema": "pi-1.8.0",
+                "client": { "platform": "linux", "architecture": "x64", "application_version": "test", "build_id": "test" }
+            });
+            assert!(Request::parse(&serde_json::to_vec(&value).unwrap()).is_ok());
+            for old_or_unknown in ["pi-1.5.0", "pi-1.7.0", "pi-1.9.0"] {
+                value["model_schema"] = old_or_unknown.into();
+                assert!(matches!(
+                    Request::parse(&serde_json::to_vec(&value).unwrap()),
+                    Err(Error("incompatible_client"))
+                ));
+            }
+        }
+    }
     #[test]
     fn account_timeouts_have_retryable_capacity_errors() {
         assert_eq!(

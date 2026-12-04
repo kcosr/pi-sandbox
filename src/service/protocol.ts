@@ -3,7 +3,7 @@ import { exactKeys, isRecord } from "./json.js";
 
 export const SERVICE_VERSION = 1;
 export const POLICY_SCHEMA = 16;
-export const MODEL_SCHEMA = "pi-1.5.0";
+export const MODEL_SCHEMA = "pi-1.8.0";
 export type PolicyOrigin =
   { readonly source: "local" } | { readonly source: "service"; readonly revision: string };
 export interface ServiceIdentity {
@@ -38,7 +38,7 @@ export interface AuditAcknowledgment extends AuditHandle {
 export interface OperationInputs {
   bootstrap: {
     readonly policy_schema: 16;
-    readonly model_schema: "pi-1.5.0";
+    readonly model_schema: "pi-1.8.0";
     readonly client: ClientMetadata;
   };
   policy_inspect: OperationInputs["bootstrap"];
