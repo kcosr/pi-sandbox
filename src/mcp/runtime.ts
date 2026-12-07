@@ -29,7 +29,7 @@ import { ManagedToolExecutionError } from "../runtime/tool-error.js";
 import type { ResolvedMcpServer } from "./resolve.js";
 import { mcpSubject, resolveMcpPolicy } from "./policy.js";
 import type { ManagedMcpPreferences, McpPreferencePatch, McpPresentation } from "./preferences.js";
-import { managedMcpOAuth } from "./oauth.js";
+import { createManagedMcpOAuth } from "./oauth.js";
 
 const MESSAGE_LIMIT = 16 * 1024 * 1024;
 interface ServerEntry {
@@ -41,7 +41,7 @@ interface ServerEntry {
 export interface McpConnection {
   readonly state: string;
   getClient(): Promise<unknown>;
-  prepareOAuth?(): Promise<void>;
+  prepareOAuth(): Promise<void>;
   close(): Promise<void>;
 }
 export interface McpCatalogItem {
@@ -61,7 +61,7 @@ export interface ManagedMcpOptions {
   ) => McpTransport;
   readonly toolsOnly: true;
   readonly authentication: false;
-  readonly managedOAuth: typeof managedMcpOAuth;
+  readonly managedOAuth: typeof createManagedMcpOAuth;
   readonly management: {
     readonly exposures: readonly McpPresentation[];
     readonly persistenceLabel: string;
@@ -230,7 +230,7 @@ export class ManagedMcpRuntime {
     return factory({
       toolsOnly: true,
       authentication: false,
-      managedOAuth: managedMcpOAuth,
+      managedOAuth: createManagedMcpOAuth,
       management: {
         exposures: this.options.autoEnableCodemode
           ? ["direct", "codemode", "hidden"]
@@ -479,14 +479,28 @@ export class ManagedMcpRuntime {
     if (!this.current(admission))
       throw new Error("MCP tool changed or unavailable; make a fresh call");
     const state = this.servers.get(admission.server)!;
+    const operationSignal =
+      signal === undefined
+        ? this.controller.signal
+        : AbortSignal.any([signal, this.controller.signal]);
     if (usesOAuth(state.resolved.policy)) {
-      try {
-        await admission.connection.prepareOAuth?.();
-      } catch {
-        throw new Error("MCP server unavailable");
+      if (state.active === 0 && !operationSignal.aborted) {
+        let onAbort!: () => void;
+        const cancelled = new Promise<void>((resolve) => {
+          onAbort = () => resolve();
+          operationSignal.addEventListener("abort", onAbort, { once: true });
+        });
+        try {
+          // A cancelled caller can leave while the shared refresh saves a rotated token.
+          await Promise.race([cancelled, admission.connection.prepareOAuth()]);
+        } catch {
+          if (!operationSignal.aborted) throw new Error("MCP server unavailable");
+        } finally {
+          operationSignal.removeEventListener("abort", onAbort);
+        }
       }
-      if (!this.current(admission) || signal?.aborted)
-        throw new Error("MCP tool changed or unavailable; make a fresh call");
+      if (!this.current(admission) || operationSignal.aborted)
+        throw new Error("MCP invocation changed or cancelled; make a fresh call");
     }
     const policy = this.options.getPolicy();
     if (policy === undefined) throw new Error("MCP policy unavailable");
@@ -498,10 +512,6 @@ export class ManagedMcpRuntime {
       arguments: params as JsonObject,
     });
     if (!check(request.arguments)) throw new Error("Invalid MCP tool arguments");
-    const operationSignal =
-      signal === undefined
-        ? this.controller.signal
-        : AbortSignal.any([signal, this.controller.signal]);
     const ui = approvalUi(ctx, undefined, this.options.beforeApproval);
     assertCurrentManagedChild();
     currentManagedChild()?.setActivity("checking approval");

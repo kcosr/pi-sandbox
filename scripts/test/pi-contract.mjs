@@ -30,28 +30,30 @@ const temporaryRoot = await mkdtemp(join(tmpdir(), "pi-sandbox-contract-test-"))
 const fixtureRoot = join(temporaryRoot, "pi");
 const agentRoot = join(fixtureRoot, "packages/coding-agent");
 
-function interfaceMember(source, interfaceName, memberName) {
+function declarationMember(source, declarationName, memberName) {
   const parsed = ts.createSourceFile("fixture.d.ts", source, ts.ScriptTarget.Latest, true);
   const declarations = parsed.statements.filter(
-    (node) => ts.isInterfaceDeclaration(node) && node.name.text === interfaceName,
+    (node) =>
+      (ts.isInterfaceDeclaration(node) || ts.isClassDeclaration(node)) &&
+      node.name?.text === declarationName,
   );
-  assert.equal(declarations.length, 1, `expected one ${interfaceName} declaration`);
+  assert.equal(declarations.length, 1, `expected one ${declarationName} declaration`);
   const members = declarations[0].members.filter(
     (node) => node.name !== undefined && node.name.getText(parsed) === memberName,
   );
-  assert.equal(members.length, 1, `expected one ${interfaceName}.${memberName} declaration`);
+  assert.equal(members.length, 1, `expected one ${declarationName}.${memberName} declaration`);
   return members[0];
 }
 
-function removeMember(interfaceName, memberName) {
+function removeMember(declarationName, memberName) {
   return (source) => {
-    const member = interfaceMember(source, interfaceName, memberName);
+    const member = declarationMember(source, declarationName, memberName);
     return source.slice(0, member.getFullStart()) + source.slice(member.end);
   };
 }
 
 function changeManagementCallback(source) {
-  const member = interfaceMember(source, "McpManagementOptions", "updateConfig");
+  const member = declarationMember(source, "McpManagementOptions", "updateConfig");
   assert.ok(member.type !== undefined && ts.isFunctionTypeNode(member.type));
   const parameter = member.type.parameters[0];
   assert.ok(parameter?.type !== undefined, "expected updateConfig's server parameter");
@@ -63,7 +65,7 @@ function changeManagementCallback(source) {
 }
 
 function changeDefaultSkillPaths(source) {
-  const member = interfaceMember(source, "MainOptions", "defaultSkillPaths");
+  const member = declarationMember(source, "MainOptions", "defaultSkillPaths");
   assert.ok(member.type !== undefined, "expected defaultSkillPaths' array type");
   return (
     source.slice(0, member.type.getStart()) + "readonly number[]" + source.slice(member.type.end)
@@ -172,6 +174,20 @@ try {
       "missing managed MCP OAuth network option",
       "extensions/mcp/index.d.ts",
       removeMember("McpExtensionOptions", "managedOAuth"),
+    ],
+    [
+      "missing managed MCP OAuth preparation",
+      "extensions/mcp/runtime.d.ts",
+      removeMember("McpServerConnection", "prepareOAuth"),
+    ],
+    [
+      "missing managed MCP OAuth command",
+      "index.d.ts",
+      (source) => {
+        const line = 'export { runManagedMcpOAuthCommand } from "./extensions/mcp/cli.lazy.ts";';
+        assert.ok(source.includes(line), "expected a managed MCP OAuth command export");
+        return source.replace(line, "");
+      },
     ],
     [
       "missing nested MCP management hook",

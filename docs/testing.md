@@ -605,6 +605,17 @@ in diagnostics. Managed builds must reject `--config` before reading policy.
 Both build modes should be exercised when changing configuration selection. A local source archive may replace the download so the entire
 release test remains offline.
 
+Managed MCP OAuth verification covers three layers.
+
+- `src/mcp/{cli,oauth,runtime}.test.ts` covers server admission, endpoint and
+  response limits, approval ordering and cancellation, and one audit intent for
+  a 401 refresh retry.
+- Pi's `agent-session-mcp-oauth`, `mcp-oauth-refresh`, and `mcp-oauth-store`
+  suites use a loopback OAuth server for `/mcp` sign-in and sign-out, token-bound
+  session expiry, and credential locking and shutdown.
+- `scripts/test/mcp-oauth-smoke.mjs` uses a loopback Broker-style fixture to
+  verify login and logout through the compiled managed CLI.
+
 ## Local release verification
 
 Linux release testing runs locally with Node.js 24, Bun 1.4.4 or newer stable, Rust/Cargo 1.85 or newer,

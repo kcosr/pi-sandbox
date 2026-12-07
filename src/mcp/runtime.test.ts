@@ -61,6 +61,7 @@ function setup(
   const connection = {
     state: "connected",
     getClient: vi.fn(() => Promise.resolve({})),
+    prepareOAuth: vi.fn(() => Promise.resolve()),
     close: vi.fn(() => Promise.resolve()),
   };
   const runtime = new ManagedMcpRuntime({
@@ -701,6 +702,7 @@ describe("MCP presentation preferences", () => {
       const connection = {
         state: "connected",
         getClient: vi.fn(() => Promise.resolve({})),
+        prepareOAuth: vi.fn(() => Promise.resolve()),
         close: vi.fn(() => Promise.resolve()),
       };
       expect(() => runtime.adaptTools("docs", [item()], connection)).toThrow("unavailable");
@@ -807,6 +809,85 @@ describe("MCP wildcard matching", () => {
 });
 
 describe("MCP dispatch lifecycle", () => {
+  it("prepares the OAuth session before approval and rejects a withdrawn admission", async () => {
+    const { runtime, connection } = setup({
+      oauth: { clientId: "managed" },
+      defaultPolicy: { ...allow, mode: "ask" },
+    });
+    const source = item();
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const select = vi.fn(() => {
+      expect(connection.prepareOAuth).toHaveBeenCalledOnce();
+      return Promise.resolve("Allow once");
+    });
+    await expect(invoke(tool!, "first", select)).resolves.toEqual(result);
+
+    connection.prepareOAuth.mockImplementationOnce(() => {
+      runtime.serverChanged("docs", { ...connection, state: "disconnected" });
+      return Promise.resolve();
+    });
+    await expect(invoke(tool!, "stale", select)).rejects.toThrow("make a fresh call");
+    expect(select).toHaveBeenCalledOnce();
+    expect(source.execute).toHaveBeenCalledOnce();
+  });
+
+  it("reports preparation failures without asking for approval", async () => {
+    const { runtime, connection } = setup({
+      oauth: { clientId: "managed" },
+      defaultPolicy: { ...allow, mode: "ask" },
+    });
+    const source = item();
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const select = vi.fn(() => Promise.resolve("Allow once"));
+    connection.prepareOAuth.mockRejectedValueOnce(new Error("private endpoint"));
+    await expect(invoke(tool!, "query", select)).rejects.toThrow(/^MCP server unavailable$/);
+    expect(select).not.toHaveBeenCalled();
+    expect(source.execute).not.toHaveBeenCalled();
+  });
+
+  it("lets a cancelled call leave while its OAuth preparation settles", async () => {
+    const { runtime, connection } = setup({ oauth: { clientId: "managed" } });
+    const source = item();
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const controller = new AbortController();
+    let finish!: () => void;
+    const preparing = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    connection.prepareOAuth.mockReturnValueOnce(preparing);
+    const call = invoke(tool!, "query", undefined, controller.signal);
+    try {
+      expect(connection.prepareOAuth).toHaveBeenCalledOnce();
+      controller.abort();
+      await expect(call).rejects.toThrow("cancelled");
+      expect(source.execute).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+  });
+
+  it("skips proactive OAuth preparation while another tool call is active", async () => {
+    const { runtime, connection } = setup({ oauth: { clientId: "managed" }, timeoutMs: 5000 });
+    const source = item();
+    let finish!: () => void;
+    source.execute.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(result);
+        }),
+    );
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const first = invoke(tool!, "first");
+    try {
+      await vi.waitFor(() => expect(source.execute).toHaveBeenCalledOnce());
+      await expect(invoke(tool!, "peer")).resolves.toEqual(result);
+      expect(connection.prepareOAuth).toHaveBeenCalledOnce();
+    } finally {
+      finish?.();
+      await first;
+    }
+  });
+
   it("waits for OAuth connection cleanup on shutdown", async () => {
     const { runtime, connection } = setup({ oauth: { clientId: "managed" } });
     let completeCleanup!: () => void;

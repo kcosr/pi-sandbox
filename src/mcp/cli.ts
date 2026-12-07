@@ -2,14 +2,17 @@ import * as pi from "@earendil-works/pi-coding-agent";
 import type { McpServerEntry, McpTransportFactory } from "@earendil-works/pi-coding-agent";
 import type { SandboxConfig } from "../domain/index.js";
 import type { ManagedMcpCommand } from "../runtime/config-arguments.js";
-import { managedMcpOAuth } from "./oauth.js";
+import { createManagedMcpOAuth } from "./oauth.js";
 import { resolveMcpServers } from "./resolve.js";
 import { createManagedMcpHttpTransport } from "./runtime.js";
 
 export type ManagedMcpOAuthCommand = (
   action: ManagedMcpCommand["action"],
   entry: McpServerEntry,
-  options: { createTransport: McpTransportFactory; oauth: typeof managedMcpOAuth },
+  options: {
+    createTransport: McpTransportFactory;
+    oauth: ReturnType<typeof createManagedMcpOAuth>;
+  },
 ) => Promise<number>;
 
 export async function runMcpCommand(
@@ -48,7 +51,7 @@ export async function runMcpCommand(
       {
         createTransport: (_entry, _cwd, provider) =>
           createManagedMcpHttpTransport(server.url, headers, provider),
-        oauth: managedMcpOAuth,
+        oauth: createManagedMcpOAuth(server.url),
       },
     );
   } catch {

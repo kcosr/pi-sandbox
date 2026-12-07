@@ -206,7 +206,8 @@ Sign-in and sign-out are user actions without audit records. A same-user tool
 with host file access can read the store. Bubblewrap `hidden_paths` or Seatbelt
 `denied_paths` can protect an existing credential path from confined tools.
 Direct execution has the user's host access, including the ability to invoke
-`pi-sandbox mcp logout` for an already admitted server under that user.
+`pi-sandbox mcp login <id>` and `pi-sandbox mcp logout <id>` for an admitted
+server under that user.
 Logout removes the local grant.
 
 Account macros in configured paths and environment values use the invoking

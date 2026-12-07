@@ -687,9 +687,10 @@ Explicit options disable extension-registered servers, model provider
 authentication, raw server logs, resources and resource templates, roots, and
 other non-tool protocol capabilities. MCP OAuth uses Pi's public client
 authorization-code flow, `mcp-auth.json` store, and managed network controls.
-Require same-origin protected resource metadata challenges, HTTPS or literal
-loopback URLs, no HTTP redirects, and bounded OAuth responses. Both the restricted
-menu and managed login/logout CLI use the same configured client ID and grant.
+Require same-origin protected resource metadata challenges, HTTPS OAuth URLs,
+and bounded responses. HTTP to literal loopback endpoints is available for an
+HTTP loopback MCP server. Reject redirects. Both the restricted menu and
+managed login/logout CLI use the same configured client ID and grant.
 The grant's refresh lock serializes local credential removal, browser state
 updates, and token exchanges. Shutdown waits for a refresh to save rotated tokens.
 HTTP query parameters survive every POST, GET, and DELETE. JSON/error bodies are bounded as
