@@ -30,6 +30,8 @@
 
 - Remove downstream native provider, cloud credential and model OAuth patches;
   retain the shared catalog and OpenAI-compatible credential/header boundary.
+  Managed startup leaves legacy personal credentials untouched, and configured
+  provider labels do not trigger native login-specific request behavior.
   ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
 - Incorporate upstream session and terminal fixes while retaining
   managed tool boundaries, streaming cache warming by default, and authoritative

@@ -59,10 +59,8 @@ function assertManagedModelCatalog(models: Readonly<Record<string, unknown>>): v
       for (const model of provider.models) {
         if (!object(model)) throw new Error(`Invalid managed model for provider ${id}`);
         checkApi(model.api ?? provider.api);
-        if (
-          typeof (model.baseUrl ?? provider.baseUrl) !== "string" ||
-          !(model.baseUrl ?? provider.baseUrl)
-        )
+        const baseUrl = model.baseUrl ?? provider.baseUrl;
+        if (typeof baseUrl !== "string" || !baseUrl.trim())
           throw new Error(`Managed provider ${id} requires an explicit model baseUrl`);
       }
     }

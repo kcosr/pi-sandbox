@@ -329,7 +329,7 @@ pub(crate) fn catalog(path: &str, owner: u32) -> Result<Value> {
                         .get("baseUrl")
                         .or(provider.get("baseUrl"))
                         .and_then(Value::as_str)
-                        .is_none_or(|url| url.is_empty())
+                        .is_none_or(|url| url.trim().is_empty())
                 {
                     return Err(CONFIG);
                 }
@@ -583,6 +583,8 @@ mod tests {
             r#"{"providers":{"custom":{"api":"openai-completions","baseUrl":"http://127.0.0.1:8000/v1","models":[{"id":"one","api":"openai-codex-responses"}]}}}"#,
             r#"{"providers":{"openai":{"models":[{"id":"gpt-native"}]}}}"#,
             r#"{"providers":{"custom":{"api":"openai-completions","models":[{"id":"one"}]}}}"#,
+            r#"{"providers":{"custom":{"api":"openai-completions","baseUrl":"   ","models":[{"id":"one"}]}}}"#,
+            r#"{"providers":{"custom":{"api":"openai-responses","baseUrl":"https://configured.test/v1","models":[{"id":"one","baseUrl":"\t\n"}]}}}"#,
         ] {
             f.write("models.json", source.as_bytes(), false);
             assert!(

@@ -305,7 +305,10 @@ Together they provide these seams:
 
 1. `main()` accepts a caller-provided model-runtime factory and consistently
    uses it for interactive startup and every retained authentication path,
-   including native login/logout and read-only credential inspection.
+   including read-only credential inspection. The managed launcher rejects native
+   `auth login`/`auth logout` before calling Pi; ordinary Pi retains its native handlers.
+   Startup with an embedding-owned model runtime skips personal credential migration
+   while preserving the other user-state migrations.
    Its embedding-only `includeBuiltinTools` option defaults to true for ordinary
    Pi. Managed startup sets it to false; the session SDK then constructs an empty
    base-tool registry while retaining tools registered by the forced extension.

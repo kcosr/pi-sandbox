@@ -106,6 +106,22 @@ describe("managed model runtime factory", () => {
       await expect(validateManagedModelConfiguration(catalog)).rejects.toThrow();
     }
   });
+  it.each(["", "   ", "\t\n"])("rejects blank provider or model base URLs: %j", async (baseUrl) => {
+    const create = vi.spyOn(ModelRuntime, "create");
+    for (const provider of [
+      { ...models.providers.custom, baseUrl },
+      { ...models.providers.custom, models: [{ id: "one", baseUrl }] },
+    ]) {
+      const catalog = { providers: { custom: provider } };
+      expect(() => createManagedModelRuntimeFactory({ models: catalog, environment: {} })).toThrow(
+        /explicit model baseUrl/,
+      );
+      await expect(validateManagedModelConfiguration(catalog)).rejects.toThrow(
+        /explicit model baseUrl/,
+      );
+    }
+    expect(create).not.toHaveBeenCalled();
+  });
   it.each(["openai-completions", "openai-responses"])(
     "accepts explicitly configured %s connections without personal credentials",
     async (api) => {

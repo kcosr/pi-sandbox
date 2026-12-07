@@ -52,7 +52,7 @@ index 0000000000000000000000000000000000000000..323c96c89a43dabfe6d42caa878800db
 +	}
 +}
 diff --git a/packages/ai/src/api/openai-completions.ts b/packages/ai/src/api/openai-completions.ts
-index 5fc0076487c37b90c70762807d4b3f9ffbd62a47..c03fb6440be97a22b4c2311bfee0561374df91f9 100644
+index 5fc0076487c37b90c70762807d4b3f9ffbd62a47..8e2404c66a14076a6b5454d82f543ba28b57d98c 100644
 --- a/packages/ai/src/api/openai-completions.ts
 +++ b/packages/ai/src/api/openai-completions.ts
 @@ -1,4 +1,4 @@
@@ -61,6 +61,15 @@ index 5fc0076487c37b90c70762807d4b3f9ffbd62a47..c03fb6440be97a22b4c2311bfee05613
  import type {
  	ChatCompletionAssistantMessageParam,
  	ChatCompletionChunk,
+@@ -50,7 +50,7 @@ import {
+ 	flagOpenRouterEmptyStop,
+ 	readOpenRouterNativeFinishReason,
+ } from "../utils/openrouter-finish-reason.ts";
+-import { getProviderEnvValue } from "../utils/provider-env.ts";
++import { getProviderEnvValue, isAuthoritativeProviderEnv } from "../utils/provider-env.ts";
+ import { retryProviderRequest } from "../utils/provider-retry.ts";
+ import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
+ import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
 @@ -61,6 +61,7 @@ import {
  	resolveTranscriptTools,
  	type TranscriptContext,
@@ -77,14 +86,18 @@ index 5fc0076487c37b90c70762807d4b3f9ffbd62a47..c03fb6440be97a22b4c2311bfee05613
  			);
  			let params = buildParams(
  				model,
-@@ -679,6 +681,7 @@ function createClient(
+@@ -679,9 +681,10 @@ function createClient(
  	fetch?: typeof globalThis.fetch,
  	sessionId?: string,
  	compat: ResolvedOpenAICompletionsCompat = getCompat(model),
 +	env?: ProviderEnv,
  ) {
  	const headers: ProviderHeaders = { ...getIdentityHeaders(model, identity), ...model.headers };
- 	if (model.provider === "github-copilot") {
+-	if (model.provider === "github-copilot") {
++	if (model.provider === "github-copilot" && !isAuthoritativeProviderEnv(env)) {
+ 		const hasImages = hasCopilotVisionInput(context.messages);
+ 		const copilotHeaders = buildCopilotDynamicHeaders({
+ 			messages: context.messages,
 @@ -707,7 +710,8 @@ function createClient(
  		Object.assign(headers, optionsHeaders);
  	}
@@ -96,7 +109,7 @@ index 5fc0076487c37b90c70762807d4b3f9ffbd62a47..c03fb6440be97a22b4c2311bfee05613
  		baseURL: model.baseUrl,
  		dangerouslyAllowBrowser: true,
 diff --git a/packages/ai/src/api/openai-responses.ts b/packages/ai/src/api/openai-responses.ts
-index b9b50bea2047e97fbe28ea5b971f931b49ac1e8a..19f74a4018d45a73ea0de398d88406799abceb00 100644
+index b9b50bea2047e97fbe28ea5b971f931b49ac1e8a..df94ec7c8269b6d2ab0a93dc5ed14e9cea7f44f7 100644
 --- a/packages/ai/src/api/openai-responses.ts
 +++ b/packages/ai/src/api/openai-responses.ts
 @@ -1,4 +1,3 @@
@@ -104,15 +117,39 @@ index b9b50bea2047e97fbe28ea5b971f931b49ac1e8a..19f74a4018d45a73ea0de398d8840679
  import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
  import { clampThinkingLevel } from "../models.ts";
  import type {
-@@ -22,6 +21,7 @@ import { type ClientIdentity, getIdentityHeaders } from "../utils/identity.ts";
- import { getProviderEnvValue } from "../utils/provider-env.ts";
+@@ -19,9 +18,10 @@ import { formatProviderError, normalizeProviderError } from "../utils/error-body
+ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
+ import { headersToRecord } from "../utils/headers.ts";
+ import { type ClientIdentity, getIdentityHeaders } from "../utils/identity.ts";
+-import { getProviderEnvValue } from "../utils/provider-env.ts";
++import { getProviderEnvValue, isAuthoritativeProviderEnv } from "../utils/provider-env.ts";
  import { retryProviderRequest } from "../utils/provider-retry.ts";
  import { getDeclaredTools, resolveTranscript } from "../utils/transcript.ts";
 +import { PiOpenAI } from "./authoritative-clients.ts";
  import { createGrammarToolInputProperties } from "./constrained-sampling.ts";
  import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.ts";
  import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
-@@ -195,6 +195,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions>
+@@ -41,8 +41,9 @@ const CONFIGURATION_UPDATE_REQUEST_EFFORT = "medium";
+  * OpenAI API keys start with `sk-`; a different credential sent directly to OpenAI
+  * is a Sign in with ChatGPT access token.
+  */
+-function isChatGPTSignIn(model: Model<"openai-responses">, apiKey: string | undefined): boolean {
++function isChatGPTSignIn(model: Model<"openai-responses">, apiKey: string | undefined, env?: ProviderEnv): boolean {
+ 	return (
++		!isAuthoritativeProviderEnv(env) &&
+ 		model.provider === "openai" &&
+ 		model.baseUrl === "https://api.openai.com/v1" &&
+ 		apiKey !== undefined &&
+@@ -110,7 +111,7 @@ function getConfigurationUpdateEffort(
+ 		!compat.supportsMidConvoEffort ||
+ 		!options?.reasoningEffort ||
+ 		// Sign in with ChatGPT rejects configuration_update items.
+-		isChatGPTSignIn(model, options.apiKey)
++		isChatGPTSignIn(model, options.apiKey, options.env)
+ 	) {
+ 		return undefined;
+ 	}
+@@ -195,6 +196,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions>
  				options?.identity,
  				options?.fetch,
  				cacheSessionId,
@@ -120,7 +157,7 @@ index b9b50bea2047e97fbe28ea5b971f931b49ac1e8a..19f74a4018d45a73ea0de398d8840679
  			);
  			let params = buildParams(
  				model,
-@@ -296,6 +297,7 @@ function createClient(
+@@ -296,10 +298,11 @@ function createClient(
  	identity?: ClientIdentity,
  	fetch?: typeof globalThis.fetch,
  	sessionId?: string,
@@ -128,7 +165,12 @@ index b9b50bea2047e97fbe28ea5b971f931b49ac1e8a..19f74a4018d45a73ea0de398d8840679
  ) {
  	const compat = getCompat(model);
  	const headers: ProviderHeaders = { ...getIdentityHeaders(model, identity), ...model.headers };
-@@ -324,7 +326,8 @@ function createClient(
+-	if (model.provider === "github-copilot") {
++	if (model.provider === "github-copilot" && !isAuthoritativeProviderEnv(env)) {
+ 		const hasImages = hasCopilotVisionInput(context.messages);
+ 		const copilotHeaders = buildCopilotDynamicHeaders({
+ 			messages: context.messages,
+@@ -324,7 +327,8 @@ function createClient(
  		Object.assign(headers, optionsHeaders);
  	}
  
@@ -138,6 +180,15 @@ index b9b50bea2047e97fbe28ea5b971f931b49ac1e8a..19f74a4018d45a73ea0de398d8840679
  		apiKey,
  		baseURL: model.baseUrl,
  		dangerouslyAllowBrowser: true,
+@@ -356,7 +360,7 @@ function buildParams(
+ 	const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
+ 	const sendPromptCacheKey = cacheRetention !== "none" && compat.promptCacheKeyMode !== "disabled";
+ 	// Sign in with ChatGPT rejects these request fields.
+-	const omitUnsupportedFields = isChatGPTSignIn(model, options?.apiKey);
++	const omitUnsupportedFields = isChatGPTSignIn(model, options?.apiKey, options?.env);
+ 	const params: ResponseCreateParamsStreaming = {
+ 		model: model.id,
+ 		input,
 diff --git a/packages/ai/src/auth/resolve.ts b/packages/ai/src/auth/resolve.ts
 index dfeb0300ee4d91e264f02cd6ff0066aacba7735d..791af6c1cae5f639df6a7b5d67e67bc8040b2c30 100644
 --- a/packages/ai/src/auth/resolve.ts
@@ -198,10 +249,10 @@ index db49606722192f60ba8809333221696da8861632..85a335896bd304ac5c6f3fbb8fd6d1b1
  		(typeof process !== "undefined" ? process.env[name] : undefined) ||
 diff --git a/packages/ai/test/authoritative-sdk.test.ts b/packages/ai/test/authoritative-sdk.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..8dd2d94629cdd3811dcd2c4382227990c3f10cf8
+index 0000000000000000000000000000000000000000..f9053e5a451964f28da8f0b668c786e208304dc1
 --- /dev/null
 +++ b/packages/ai/test/authoritative-sdk.test.ts
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,151 @@
 +import { afterEach, describe, expect, it, vi } from "vitest";
 +import { stream as completions } from "../src/api/openai-completions.ts";
 +import { stream as responses } from "../src/api/openai-responses.ts";
@@ -210,37 +261,52 @@ index 0000000000000000000000000000000000000000..8dd2d94629cdd3811dcd2c4382227990
 +
 +afterEach(() => vi.unstubAllEnvs());
 +
++const transports = [
++	["openai-completions", completions, "/v1/chat/completions"],
++	["openai-responses", responses, "/v1/responses"],
++] as const;
++
++function configuredModel<TApi extends "openai-completions" | "openai-responses">(
++	api: TApi,
++	provider = "custom-service",
++	baseUrl = "https://configured.test/v1",
++) {
++	return {
++		id: "configured-model",
++		name: "Offline configured model",
++		provider,
++		api,
++		baseUrl,
++		reasoning: false,
++		input: ["text"] as ["text"],
++		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
++		contextWindow: 200000,
++		maxTokens: 8192,
++	};
++}
++
++function offlineRequests() {
++	const calls: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
++	const fetch: typeof globalThis.fetch = async (input, init) => {
++		calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
++		return new Response(JSON.stringify({ error: { message: "offline fixture", type: "invalid_request_error" } }), {
++			status: 400,
++			headers: { "content-type": "application/json" },
++		});
++	};
++	return { calls, fetch };
++}
++
 +describe("authoritative compatible-model request boundaries", () => {
-+	it.each([
-+		["openai-completions", completions, "/v1/chat/completions"],
-+		["openai-responses", responses, "/v1/responses"],
-+	] as const)("keeps %s inside the administrative auth/header boundary", async (api, stream, pathname) => {
++	it.each(transports)("keeps %s inside the administrative auth/header boundary", async (api, stream, pathname) => {
 +		vi.stubEnv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer ambient\nX-Ambient: injected\nX-Account: hostile");
 +		vi.stubEnv("OPENAI_ORG_ID", "ambient-org");
 +		vi.stubEnv("OPENAI_PROJECT_ID", "ambient-project");
 +		vi.stubEnv("OPENAI_BASE_URL", "https://evil.test");
 +		vi.stubEnv("OPENAI_API_KEY", "ambient-key");
 +		vi.stubEnv("OPENAI_ADMIN_KEY", "ambient-admin");
-+		const calls: { url: string; headers: Headers }[] = [];
-+		const fetch: typeof globalThis.fetch = async (input, init) => {
-+			calls.push({ url: String(input), headers: new Headers(init?.headers) });
-+			return new Response(JSON.stringify({ error: { message: "offline fixture", type: "invalid_request_error" } }), {
-+				status: 400,
-+				headers: { "content-type": "application/json" },
-+			});
-+		};
-+		const model = {
-+			id: "configured-model",
-+			name: "Offline configured model",
-+			provider: "custom-service",
-+			api,
-+			baseUrl: "https://configured.test/v1",
-+			reasoning: false,
-+			input: ["text"] as ["text"],
-+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-+			contextWindow: 200000,
-+			maxTokens: 8192,
-+		};
++		const { calls, fetch } = offlineRequests();
++		const model = configuredModel(api);
 +		await stream(model as never, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 0 }] }), {
 +			apiKey: "managed",
 +			env: authoritativeProviderEnv({}),
@@ -256,6 +322,87 @@ index 0000000000000000000000000000000000000000..8dd2d94629cdd3811dcd2c4382227990
 +		expect(calls[0]?.headers.get("OpenAI-Organization")).toBeNull();
 +		expect(calls[0]?.headers.get("OpenAI-Project")).toBeNull();
 +	});
++
++	it.each(transports)("uses explicit Authorization without an API key for %s", async (api, stream, pathname) => {
++		vi.stubEnv("OPENAI_API_KEY", "ambient-key");
++		const { calls, fetch } = offlineRequests();
++		await stream(
++			configuredModel(api) as never,
++			normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 0 }] }),
++			{
++				env: authoritativeProviderEnv({}),
++				headers: { Authorization: "Bearer configured-header", "X-Account": "configured-user" },
++				fetch,
++				maxRetries: 0,
++			},
++		).result();
++		expect(calls).toHaveLength(1);
++		expect(calls[0]?.url).toBe(`https://configured.test${pathname}`);
++		expect(calls[0]?.headers.get("authorization")).toBe("Bearer configured-header");
++		expect(calls[0]?.headers.get("X-Account")).toBe("configured-user");
++	});
++
++	it.each(
++		transports.flatMap(([api, stream, pathname]) =>
++			[true, false].map((managed) => ({ api, stream, pathname, managed })),
++		),
++	)("separates Copilot $api headers with managed authority $managed", async ({ api, stream, pathname, managed }) => {
++		const { calls, fetch } = offlineRequests();
++		const model = {
++			...configuredModel(api, "github-copilot"),
++			headers: { "X-Initiator": "configured-initiator", "Openai-Intent": "configured-intent" },
++		};
++		await stream(
++			model as never,
++			normalizeContext({
++				messages: [
++					{ role: "user", content: [{ type: "image", data: "AA==", mimeType: "image/png" }], timestamp: 0 },
++				],
++			}),
++			{ apiKey: "managed", env: managed ? authoritativeProviderEnv({}) : undefined, fetch, maxRetries: 0 },
++		).result();
++		expect(calls).toHaveLength(1);
++		expect(calls[0]?.url).toBe(`https://configured.test${pathname}`);
++		expect(calls[0]?.headers.get("authorization")).toBe("Bearer managed");
++		expect(calls[0]?.headers.get("X-Initiator")).toBe(managed ? "configured-initiator" : "user");
++		expect(calls[0]?.headers.get("Openai-Intent")).toBe(managed ? "configured-intent" : "conversation-edits");
++		expect(calls[0]?.headers.get("Copilot-Vision-Request")).toBe(managed ? null : "true");
++	});
++
++	it.each([false, true])(
++		"preserves managed Responses fields and configured effort with explicit cache mode %s",
++		async (supportsExplicitPromptCacheMode) => {
++			const { calls, fetch } = offlineRequests();
++			const model = {
++				...configuredModel("openai-responses", "openai", "https://api.openai.com/v1"),
++				reasoning: true,
++				thinkingLevelMap: { high: "xhigh" },
++				compat: { supportsMidConvoEffort: true, supportsExplicitPromptCacheMode },
++			};
++			await responses(model, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 0 }] }), {
++				apiKey: "administrative-non-sk-key",
++				env: authoritativeProviderEnv({}),
++				maxTokens: 321,
++				temperature: 0.25,
++				cacheRetention: "long",
++				sessionId: "configured-session",
++				reasoningEffort: "high",
++				fetch,
++				maxRetries: 0,
++			}).result();
++			expect(calls).toHaveLength(1);
++			expect(calls[0]?.url).toBe("https://api.openai.com/v1/responses");
++			expect(calls[0]?.headers.get("authorization")).toBe("Bearer administrative-non-sk-key");
++			const body = calls[0]!.body;
++			expect(body.max_output_tokens).toBe(321);
++			expect(body.temperature).toBe(0.25);
++			expect(body.prompt_cache_key).toBe("configured-session");
++			expect(body.prompt_cache_retention).toBe(supportsExplicitPromptCacheMode ? undefined : "24h");
++			expect(body.prompt_cache_options).toEqual(supportsExplicitPromptCacheMode ? { ttl: "30m" } : undefined);
++			expect(body.reasoning).toEqual({ effort: "medium", summary: "auto" });
++			expect(body.input).toContainEqual({ type: "configuration_update", reasoning: { effort: "xhigh" } });
++		},
++	);
 +});
 diff --git a/packages/coding-agent/src/cli/auth-check.ts b/packages/coding-agent/src/cli/auth-check.ts
 index 9266ddb7f0a282bf671a7981bcc762684396a0df..e14e4333b0986a5e2202ba493f54d69a2e33e133 100644
@@ -766,7 +913,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		if (options.providers) {
  			for (const providerId of new Set(options.providers)) this.recomposeProvider(providerId);
 diff --git a/packages/coding-agent/src/core/provider-composer.ts b/packages/coding-agent/src/core/provider-composer.ts
-index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86b6ae54dd 100644
+index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac767611f8a8fe 100644
 --- a/packages/coding-agent/src/core/provider-composer.ts
 +++ b/packages/coding-agent/src/core/provider-composer.ts
 @@ -28,6 +28,7 @@ import {
@@ -794,22 +941,20 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86
  			if (input.credential) {
  				if (inherited?.check) return inherited.check(input);
  				if (input.credential.key) return { type: "api_key", source: "stored credential" };
-@@ -459,7 +463,13 @@ function composeApiKeyAuth(
+@@ -459,7 +463,11 @@ function composeApiKeyAuth(
  			}
  			if (inherited?.check) return inherited.check(input);
  			const resolved = await inherited?.resolve(input);
 -			return resolved ? { type: "api_key", source: resolved.source } : undefined;
 +			if (resolved) return { type: "api_key", source: resolved.source };
 +			return input.ctx.authoritative &&
-+				Object.keys(rawHeaders ?? {}).some((name) =>
-+					["authorization", "x-api-key", "api-key"].includes(name.toLowerCase()),
-+				)
++				Object.keys(rawHeaders ?? {}).some((name) => name.toLowerCase() === "authorization")
 +				? { type: "api_key", source: "configured authentication headers" }
 +				: undefined;
  		},
  		resolve: async (input) => {
  			let result: AuthResult | undefined;
-@@ -478,6 +488,16 @@ function composeApiKeyAuth(
+@@ -478,6 +486,14 @@ function composeApiKeyAuth(
  			} else {
  				result = await inherited?.resolve(input);
  			}
@@ -817,16 +962,14 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86
 +				!result &&
 +				input.ctx.authoritative &&
 +				!input.credential &&
-+				Object.keys(rawHeaders ?? {}).some((name) =>
-+					["authorization", "x-api-key", "api-key"].includes(name.toLowerCase()),
-+				)
++				Object.keys(rawHeaders ?? {}).some((name) => name.toLowerCase() === "authorization")
 +			) {
 +				result = { auth: {}, source: "configured authentication headers" };
 +			}
  			if (!result) return undefined;
  			const explicitEnv = { ...(input.credential?.env ?? {}), ...(result.env ?? {}) };
  			const headerEnv = await configContextEnv(Object.values(rawHeaders ?? {}), input.ctx, explicitEnv);
-@@ -551,20 +571,19 @@ export function composeModelProvider(
+@@ -551,20 +567,19 @@ export function composeModelProvider(
  	base: Provider | undefined,
  	modelConfig: ModelConfig,
  	extension: ProviderConfigInput | undefined,
@@ -851,7 +994,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86
  		if (extensionOAuthCredential && extension?.oauth?.modifyModels) {
  			// The extension hook is chat-only; other model types pass through untouched.
  			models = [
-@@ -581,7 +600,11 @@ export function composeModelProvider(
+@@ -581,7 +596,11 @@ export function composeModelProvider(
  		});
  	};
  	// Validate eagerly so registration/reload reports structural errors immediately.
@@ -864,7 +1007,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86
  	const apiKey = composeApiKeyAuth(providerId, base, config, extension);
  	const oauth = composeOAuthAuth(providerId, base, config, extension);
  	if (!apiKey && !oauth) throw new Error(`Provider ${providerId}: no authentication method configured.`);
-@@ -626,9 +649,9 @@ export function composeModelProvider(
+@@ -626,9 +645,9 @@ export function composeModelProvider(
  		refreshModelsAuth:
  			extension?.refreshModels || extension?.oauth?.modifyModels ? undefined : base?.refreshModelsAuth,
  		refreshModels:
@@ -876,7 +1019,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86
  						let refreshed: NonNullable<ProviderConfigInput["models"]> | undefined;
  						if (extension?.refreshModels) refreshed = await extension.refreshModels(context);
  						if (context.signal.aborted) return;
-@@ -637,7 +660,7 @@ export function composeModelProvider(
+@@ -637,7 +656,7 @@ export function composeModelProvider(
  							update: () => {
  								if (refreshed) {
  									// Validate before publishing the new synchronous list.
@@ -885,7 +1028,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86
  										...extension,
  										models: refreshed,
  									});
-@@ -648,12 +671,36 @@ export function composeModelProvider(
+@@ -648,12 +667,36 @@ export function composeModelProvider(
  						});
  					}
  				: undefined,
@@ -928,7 +1071,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..8647815ec495ef96344eb725b1646d86
  		stream: (model, context, options) => streamWith(model, context, options, false),
  		streamSimple: (model, context, options) => streamWith(model, context, options, true),
  	};
-@@ -733,13 +780,14 @@ export function resolveCompatibilityRequestConfig(
+@@ -733,13 +776,14 @@ export function resolveCompatibilityRequestConfig(
  export function configuredRequestAuthStatus(
  	config: ModelsJsonProvider | undefined,
  	extension: ProviderConfigInput | undefined,
@@ -1028,10 +1171,10 @@ index 5f1ce6327975dd41a546ed049a2cca38114aeeed..283f53be02fed1ddd9f6dd005991efe7
  });
 diff --git a/packages/coding-agent/test/authoritative-model-runtime.test.ts b/packages/coding-agent/test/authoritative-model-runtime.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3263a7bc23a07747811f1eb50ab2a43dac364a81
+index 0000000000000000000000000000000000000000..0daf3750f3bbb7c3acb63fb2303e3b928efd707b
 --- /dev/null
 +++ b/packages/coding-agent/test/authoritative-model-runtime.test.ts
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,178 @@
 +import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -1111,6 +1254,16 @@ index 0000000000000000000000000000000000000000..3263a7bc23a07747811f1eb50ab2a43d
 +			auth: { headers: { Authorization: "Bearer configured" } },
 +		});
 +		expect((await result.getAvailable()).map((model) => model.id)).toEqual(["model"]);
++	});
++	test.each(["x-api-key", "api-key"])("does not advertise unsupported header-only %s auth", async (name) => {
++		const result = await runtime({ custom: provider({ headers: { [name]: "configured" } }) });
++		expect(await result.checkAuth("custom")).toBeUndefined();
++		expect(await result.getAvailable()).toEqual([]);
++		await expect(result.getAuth("custom")).resolves.toBeUndefined();
++		const explicit = await runtime({ custom: provider({ apiKey: "managed", headers: { [name]: "configured" } }) });
++		await expect(explicit.getAuth("custom")).resolves.toMatchObject({
++			auth: { apiKey: "managed", headers: { [name]: "configured" } },
++		});
 +	});
 +	test("ignores personal auth.json and prints only configured credentials", async () => {
 +		const directory = mkdtempSync(join(tmpdir(), "managed-auth-"));

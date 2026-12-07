@@ -397,7 +397,7 @@ index 935e593adef7cdc3d8c28e76b372a592924ae84e..1963608f625ed1949d89b0f602362629
  export type {
  	PackageInstallFailure,
 diff --git a/packages/coding-agent/src/main.ts b/packages/coding-agent/src/main.ts
-index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775a56f099f 100644
+index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f56292fa4 100644
 --- a/packages/coding-agent/src/main.ts
 +++ b/packages/coding-agent/src/main.ts
 @@ -11,12 +11,7 @@ import { setCapabilityOverrides, takeProgramResumeToken } from "@earendil-works/
@@ -559,7 +559,18 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  		process.exit(0);
  	}
  
-@@ -749,6 +784,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -721,7 +756,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 	validateSessionIdFlags(parsed);
+ 
+ 	// Run migrations (pass cwd for project-local migrations)
+-	const { migratedAuthProviders: migratedProviders, deprecationWarnings } = runMigrations(cwd);
++	const { migratedAuthProviders: migratedProviders, deprecationWarnings } = runMigrations(cwd, {
++		skipAuthMigration: options?.createModelRuntime !== undefined,
++	});
+ 	time("runMigrations");
+ 
+ 	const startupSettingsManager = SettingsManager.create(cwd, agentDir);
+@@ -749,6 +786,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		(envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
  		startupSettingsManager.getSessionDir();
  	let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
@@ -567,7 +578,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  	const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
  	if (missingSessionCwdIssue) {
  		if (appMode === "interactive") {
-@@ -814,6 +850,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -814,6 +852,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		sessionStartEvent,
  		projectTrustContext,
  	}) => {
@@ -576,7 +587,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  		const isInitialRuntime = sessionStartEvent === undefined;
  		const projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[] = [];
  		const cachedProjectTrust = projectTrustByCwd.get(cwd);
-@@ -824,10 +862,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -824,10 +864,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			? false
  			: (cachedProjectTrust ?? parsed.projectTrustOverride ?? trustStore.get(cwd) ?? !hasTrustRequiringResources);
  		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
@@ -595,7 +606,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  			modelRuntimeSignal: AbortSignal.timeout(15_000),
  			extensionFlagValues: parsed.unknownFlags,
  			resourceLoaderReloadOptions: shouldResolveProjectTrust
-@@ -859,6 +905,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -859,6 +907,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  				onPackageProgress,
  				additionalExtensionPaths: resolvedExtensionPaths,
  				additionalSkillPaths: resolvedSkillPaths,
@@ -603,7 +614,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
  				additionalThemePaths: resolvedThemePaths,
  				noExtensions: parsed.noExtensions,
-@@ -931,7 +978,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -931,7 +980,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tools: sessionOptions.tools,
  			excludeTools: sessionOptions.excludeTools,
  			noTools: sessionOptions.noTools,
@@ -613,7 +624,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  		});
  		const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
  		if (created.session.model && cliThinkingOverride) {
-@@ -952,6 +1001,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -952,6 +1003,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	};
  	time("createRuntime");
  	const runtime = await createAgentSessionRuntime(createRuntime, {
@@ -621,7 +632,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  		cwd: sessionManager.getCwd(),
  		agentDir,
  		sessionManager,
-@@ -986,6 +1036,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -986,6 +1038,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.exit(0);
  	}
  
@@ -634,7 +645,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  	// Read piped stdin content (if any) - skip for RPC mode which uses stdin for JSON-RPC
  	let stdinContent: string | undefined;
  	if (appMode !== "rpc") {
-@@ -1029,6 +1085,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1029,6 +1087,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.exit(1);
  	}
  
@@ -643,7 +654,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  	// RPC refreshes catalogs here in the background; interactive mode starts its refresh after TUI initialization.
  	if (!offlineMode && appMode === "rpc") {
  		const controller = new AbortController();
-@@ -1041,10 +1099,13 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1041,10 +1101,13 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  
  	if (appMode === "rpc") {
  		printTimings();
@@ -658,7 +669,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  			migratedProviders,
  			startupDiagnostics,
  			// A fallback to another model is already in startupDiagnostics.
-@@ -1057,7 +1118,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1057,7 +1120,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tuiMode: parsed.tuiMode,
  			initialThemeSetting: parsed.useTheme,
  			programResumeToken,
@@ -668,7 +679,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  		});
  		if (startupBenchmark) {
  			await interactiveMode.init();
-@@ -1084,6 +1146,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1084,6 +1148,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		printTimings();
  		const exitCode = await runPrintMode(runtime, {
  			mode: toPrintOutputMode(appMode),
@@ -676,6 +687,27 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..e07391870c793bcc44a9f9b0dc5ed775
  			messages: parsed.messages,
  			initialMessage,
  			initialImages,
+diff --git a/packages/coding-agent/src/migrations.ts b/packages/coding-agent/src/migrations.ts
+index 3f02ba6596f1828bd59c79462e8a5cf2647589e9..ee29e5135ba3d3fafa7d4687edbe08a903dd8676 100644
+--- a/packages/coding-agent/src/migrations.ts
++++ b/packages/coding-agent/src/migrations.ts
+@@ -302,11 +302,14 @@ export async function showDeprecationWarnings(warnings: string[]): Promise<void>
+  *
+  * @returns Object with migration results and deprecation warnings
+  */
+-export function runMigrations(cwd: string): {
++export function runMigrations(
++	cwd: string,
++	options: { skipAuthMigration?: boolean } = {},
++): {
+ 	migratedAuthProviders: string[];
+ 	deprecationWarnings: string[];
+ } {
+-	const migratedAuthProviders = migrateAuthToAuthJson();
++	const migratedAuthProviders = options.skipAuthMigration ? [] : migrateAuthToAuthJson();
+ 	migrateSessionsFromAgentRoot();
+ 	migrateToolsToBin();
+ 	migrateKeybindingsConfigFile();
 diff --git a/packages/coding-agent/src/modes/external-input.ts b/packages/coding-agent/src/modes/external-input.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..b6f71facbb111da1cec86d886dabf86147048863
@@ -2080,11 +2112,11 @@ index 0000000000000000000000000000000000000000..8e1e77c8f4de499976a97f69192a493c
 +});
 diff --git a/packages/coding-agent/test/managed-main.test.ts b/packages/coding-agent/test/managed-main.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..0c7aae368f8fe9affaa10624a428f82b946945a5
+index 0000000000000000000000000000000000000000..022fe327bde47caea43296b5a89afd1d6caca390
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-main.test.ts
-@@ -0,0 +1,133 @@
-+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+@@ -0,0 +1,173 @@
++import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
 +import { InMemoryModelsStore } from "@earendil-works/pi-ai";
@@ -2181,6 +2213,46 @@ index 0000000000000000000000000000000000000000..0c7aae368f8fe9affaa10624a428f82b
 +					signal: expect.any(AbortSignal),
 +				}),
 +			);
++		},
++	);
++
++	test.each([false, true])(
++		"only migrates personal credentials without an injected runtime: managed=%s",
++		async (managed) => {
++			const settingsPath = join(agentDir, "settings.json");
++			const oauthPath = join(agentDir, "oauth.json");
++			const authPath = join(agentDir, "auth.json");
++			const settings = '{ "setupComplete": true, "apiKeys": { "custom": "legacy-key" } }\n';
++			const oauth = '{ "legacy-oauth": { "access": "token", "refresh": "refresh", "expires": 1 } }\n';
++			writeFileSync(settingsPath, settings);
++			writeFileSync(oauthPath, oauth);
++			const keybindingsPath = join(agentDir, "keybindings.json");
++			writeFileSync(keybindingsPath, JSON.stringify({ expandTools: "ctrl+x" }));
++			const failure = new Error("Stop after startup migrations");
++			const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockRejectedValue(failure);
++			if (!managed) vi.spyOn(ModelRuntime, "create").mockImplementation(createModelRuntime);
++			await expect(
++				main(
++					["--help", "--no-session", "--no-extensions", "--no-skills", "--no-context-files"],
++					managed ? { createModelRuntime } : undefined,
++				),
++			).rejects.toBe(failure);
++			expect(createModelRuntime).toHaveBeenCalledOnce();
++			expect(JSON.parse(readFileSync(keybindingsPath, "utf8"))).toEqual({ "app.tools.expand": "ctrl+x" });
++			if (managed) {
++				expect(readFileSync(settingsPath, "utf8")).toBe(settings);
++				expect(readFileSync(oauthPath, "utf8")).toBe(oauth);
++				expect(existsSync(`${oauthPath}.migrated`)).toBe(false);
++				expect(existsSync(authPath)).toBe(false);
++			} else {
++				expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ setupComplete: true });
++				expect(existsSync(oauthPath)).toBe(false);
++				expect(readFileSync(`${oauthPath}.migrated`, "utf8")).toBe(oauth);
++				expect(JSON.parse(readFileSync(authPath, "utf8"))).toEqual({
++					custom: { type: "api_key", key: "legacy-key" },
++					"legacy-oauth": { type: "oauth", access: "token", refresh: "refresh", expires: 1 },
++				});
++			}
 +		},
 +	);
 +

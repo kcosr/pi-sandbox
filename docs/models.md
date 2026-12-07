@@ -93,6 +93,10 @@ Command expressions beginning with `!` are rejected in provider keys, provider
 headers, model headers and `modelOverrides` headers, including unused entries.
 Resolved bytes are opaque and are never interpolated or executed again.
 
+Header-only authentication requires a configured `Authorization` header. Other
+headers, such as `x-api-key` and `api-key`, may accompany an explicit `apiKey`;
+alone they do not make a provider available.
+
 A missing administrative key makes that credential source unavailable. A missing
 provider header makes that provider unavailable; a missing model header hides
 only that model. Another usable configured provider or sibling model remains
