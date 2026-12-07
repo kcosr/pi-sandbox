@@ -26,7 +26,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 
 import { buildLayout } from "../build-layout/index.js";
-import { DISPLAY_VERSION } from "../version.js";
+import { DISPLAY_VERSION, PRODUCT_VERSION } from "../version.js";
 import { AuditManager, type AuditClient } from "../audit/client.js";
 import type { EnvironmentVariables, ManagedEnvironment, SandboxConfig } from "../domain/index.js";
 import { createPiSandboxExtension } from "../extension/index.js";
@@ -73,6 +73,7 @@ import {
   touchSessionFile,
   type SessionMaintenanceContext,
 } from "./session-retention.js";
+import { createManagedChangelogProvider, type ManagedChangelogProvider } from "./whats-new.js";
 
 export interface ManagedMainOptions {
   readonly parseAgentDir: false;
@@ -81,6 +82,7 @@ export interface ManagedMainOptions {
   readonly resumeCommandPrefix: readonly string[];
   readonly mapResumeFlags: (flags: readonly string[]) => readonly string[];
   readonly displayVersion: string;
+  readonly changelog: ManagedChangelogProvider;
   readonly defaultSkillPaths: readonly string[];
   readonly extensionFactories: Array<{ readonly name: string; readonly factory: ExtensionFactory }>;
   readonly createModelRuntime: ManagedModelRuntimeFactory;
@@ -571,6 +573,10 @@ export async function runPiSandbox({
         ],
         mapResumeFlags: (flags) => createManagedResumeFlags(flags, args),
         displayVersion: DISPLAY_VERSION,
+        changelog: createManagedChangelogProvider({
+          agentDir: userStateDir,
+          currentVersion: PRODUCT_VERSION,
+        }),
         defaultSkillPaths: config.skills.directories,
         extensionFactories: [{ name: "pi-sandbox", factory: extension }],
         createModelRuntime: async (options = {}) => {

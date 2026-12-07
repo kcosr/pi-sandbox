@@ -33,12 +33,14 @@ import {
   validatePackagedSkills,
   validateSkillsConfiguration,
 } from "./build/skills.mjs";
+import { validateWhatsNewFile } from "./build/whats-new.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const defaultDistribution = join(repositoryRoot, "config/default/distribution.toml");
 const requiredArchiveFiles = ["SHA256SUMS", "install.sh", "uninstall.sh"];
 const commonRequiredPayloadFiles = Object.freeze([
   "pi-sandbox",
+  "WHATS_NEW.md",
   "package.json",
   "photon_rs_bg.wasm",
   "licenses/LICENSE",
@@ -63,6 +65,8 @@ Options:
                             (default: config/default/models.json)
   --distribution FILE      Select extensions and installation layout
                             (default: config/default/distribution.toml)
+  --whats-new FILE         Package this user-facing What's New file
+                            (default: WHATS_NEW.md)
   --macos-pkg              Build a native macOS Installer package for a service
                             distribution (the default is a release archive)
   --dmg                    Also wrap the Installer package in a disk image
@@ -97,6 +101,7 @@ export function parseReleaseArguments(argv) {
     config: undefined,
     models: undefined,
     distribution: defaultDistribution,
+    whatsNew: join(repositoryRoot, "WHATS_NEW.md"),
     macosPackage: false,
     diskImage: false,
   };
@@ -112,7 +117,14 @@ export function parseReleaseArguments(argv) {
       continue;
     }
     if (
-      !["--pi-source-archive", "--out", "--config", "--models", "--distribution"].includes(argument)
+      ![
+        "--pi-source-archive",
+        "--out",
+        "--config",
+        "--models",
+        "--distribution",
+        "--whats-new",
+      ].includes(argument)
     ) {
       throw new ReleaseArgumentError(`unknown option: ${argument}`);
     }
@@ -126,6 +138,7 @@ export function parseReleaseArguments(argv) {
     if (argument === "--config") options.config = resolve(value);
     if (argument === "--models") options.models = resolve(value);
     if (argument === "--distribution") options.distribution = resolve(value);
+    if (argument === "--whats-new") options.whatsNew = resolve(value);
   }
   if (options.diskImage && !options.macosPackage)
     throw new ReleaseArgumentError("--dmg requires --macos-pkg");
@@ -424,6 +437,10 @@ async function inspectReleasePayload(payloadRoot, expectedIdentity, requiredFile
     if (stats?.isDirectory() !== true)
       throw new Error(`release payload is missing required directory: ${path}`);
   }
+  if ((await lstat(join(payloadRoot, "CHANGELOG.md")).catch(() => undefined)) !== undefined) {
+    throw new Error("release payload must not include upstream CHANGELOG.md");
+  }
+  await validateWhatsNewFile(join(payloadRoot, "WHATS_NEW.md"), expectedIdentity.version);
   let manifest;
   try {
     manifest = JSON.parse(await readFile(join(payloadRoot, "release-manifest.json"), "utf8"));
@@ -487,6 +504,8 @@ export async function buildRelease(argv, { verifyPatchedSource, verifyPackagedRe
     throw new ReleaseArgumentError("service-source builds reject --config and --models");
   }
   const composedExtensions = await loadExtensionManifests(distribution.extensionManifests);
+  await assertRegularFile(options.whatsNew, "What's New file");
+  await validateWhatsNewFile(options.whatsNew, packageJson.version);
   if (target.os === "linux") {
     await validateBundledBubblewrap(distribution.bubblewrap, process.arch);
   }
@@ -584,6 +603,9 @@ export async function buildRelease(argv, { verifyPatchedSource, verifyPackagedRe
     await mkdir(join(releaseRoot, "payload"), { recursive: true });
     await cp(join(upstreamOutput, platform), payload, { recursive: true, dereference: true });
     await rm(join(payload, "pi"), { force: true });
+    await rm(join(payload, "CHANGELOG.md"), { force: true });
+    await copyFile(options.whatsNew, join(payload, "WHATS_NEW.md"));
+    await chmod(join(payload, "WHATS_NEW.md"), 0o644);
 
     const codingAgentRoot = join(sourceRoot, "packages/coding-agent");
     const bunMetafile = join(temporaryDirectory, "bun-metafile.json");

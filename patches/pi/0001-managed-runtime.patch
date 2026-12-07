@@ -397,7 +397,7 @@ index 935e593adef7cdc3d8c28e76b372a592924ae84e..1963608f625ed1949d89b0f602362629
  export type {
  	PackageInstallFailure,
 diff --git a/packages/coding-agent/src/main.ts b/packages/coding-agent/src/main.ts
-index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f56292fa4 100644
+index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125f3cd3da5 100644
 --- a/packages/coding-agent/src/main.ts
 +++ b/packages/coding-agent/src/main.ts
 @@ -11,12 +11,7 @@ import { setCapabilityOverrides, takeProgramResumeToken } from "@earendil-works/
@@ -429,7 +429,15 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  import { restoreStdout, takeOverStdout } from "./core/output-guard.ts";
  import type { ProgressEvent } from "./core/package-manager.ts";
  import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
-@@ -163,7 +157,10 @@ async function runAuthLogoutCommand(args: string[]): Promise<number> {
+@@ -71,6 +65,7 @@ import { loadMcpCommand } from "./extensions/mcp/cli.lazy.ts";
+ import { runMigrations, showDeprecationWarnings } from "./migrations.ts";
+ import { writeDiagnosticsToStderr } from "./modes/diagnostics-stderr.ts";
+ import { InteractiveMode, runPrintMode, runRpcMode } from "./modes/index.ts";
++import type { ManagedChangelogProvider } from "./modes/interactive/interactive-mode.ts";
+ import { initTheme, setThemeJsonValidator, stopThemeWatcher } from "./modes/interactive/theme/theme.ts";
+ import { validateThemeJson } from "./modes/interactive/theme/theme-schema.ts";
+ import { cleanupManagedInstall, handleConfigCommand, handlePackageCommand } from "./package-manager-cli.ts";
+@@ -163,7 +158,10 @@ async function runAuthLogoutCommand(args: string[]): Promise<number> {
  	});
  }
  
@@ -441,7 +449,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  	if (isAuthCommandHelp(args)) {
  		printAuthCommandHelp();
  		return true;
-@@ -197,13 +194,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+@@ -197,13 +195,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		process.exitCode = 1;
  		return true;
  	}
@@ -457,7 +465,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  			const credential = await resolveCredentialForPrint(
  				parsed,
  				modelRuntime,
-@@ -219,11 +217,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+@@ -219,11 +218,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		let result: AuthCheckResult;
  		let credential: string | undefined;
  		try {
@@ -475,7 +483,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  					refresh: !command.noRefresh,
  				});
  				if (!credential) {
-@@ -246,6 +247,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+@@ -246,6 +248,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		const message = error instanceof AuthCommandError ? error.message : "Failed to resolve credential";
  		console.error(chalk.red(`Error: ${message}`));
  		process.exitCode = command.kind === "check" ? 2 : 1;
@@ -484,7 +492,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  	}
  	return true;
  }
-@@ -600,19 +603,51 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
+@@ -600,19 +604,53 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
  }
  
  export interface MainOptions {
@@ -502,6 +510,8 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
 +	beforeInteractiveQuit?: (context: ExtensionCommandContext, signal: AbortSignal) => Promise<boolean>;
 +	/** Application identity shown by --version and the TUI; internal Pi version stays unchanged. */
 +	displayVersion?: string;
++	/** Application-owned changelog for startup "What's New" and `/changelog`. */
++	changelog?: ManagedChangelogProvider;
  	extensionFactories?: InlineExtension[];
 +	/** Default skill discovery roots, filtered by user settings and disabled by --no-skills. */
 +	defaultSkillPaths?: readonly string[];
@@ -541,7 +551,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  	// Taken in every mode, before anything starts a child process: pi reports its own resume command, and
  	// shells, editors and extension processes it starts must not replace it or register commands that later
  	// run with the user's rights (OSC 7577).
-@@ -626,7 +661,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -626,7 +664,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.env.PI_SKIP_VERSION_CHECK = "1";
  	}
  
@@ -550,7 +560,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  		return;
  	}
  
-@@ -688,7 +723,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -688,7 +726,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	time("parseArgs");
  
  	if (parsed.version) {
@@ -559,7 +569,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  		process.exit(0);
  	}
  
-@@ -721,7 +756,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -721,7 +759,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	validateSessionIdFlags(parsed);
  
  	// Run migrations (pass cwd for project-local migrations)
@@ -570,7 +580,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  	time("runMigrations");
  
  	const startupSettingsManager = SettingsManager.create(cwd, agentDir);
-@@ -749,6 +786,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -749,6 +789,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		(envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
  		startupSettingsManager.getSessionDir();
  	let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
@@ -578,7 +588,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  	const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
  	if (missingSessionCwdIssue) {
  		if (appMode === "interactive") {
-@@ -814,6 +852,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -814,6 +855,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		sessionStartEvent,
  		projectTrustContext,
  	}) => {
@@ -587,7 +597,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  		const isInitialRuntime = sessionStartEvent === undefined;
  		const projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[] = [];
  		const cachedProjectTrust = projectTrustByCwd.get(cwd);
-@@ -824,10 +864,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -824,10 +867,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			? false
  			: (cachedProjectTrust ?? parsed.projectTrustOverride ?? trustStore.get(cwd) ?? !hasTrustRequiringResources);
  		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
@@ -606,7 +616,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  			modelRuntimeSignal: AbortSignal.timeout(15_000),
  			extensionFlagValues: parsed.unknownFlags,
  			resourceLoaderReloadOptions: shouldResolveProjectTrust
-@@ -859,6 +907,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -859,6 +910,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  				onPackageProgress,
  				additionalExtensionPaths: resolvedExtensionPaths,
  				additionalSkillPaths: resolvedSkillPaths,
@@ -614,7 +624,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
  				additionalThemePaths: resolvedThemePaths,
  				noExtensions: parsed.noExtensions,
-@@ -931,7 +980,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -931,7 +983,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tools: sessionOptions.tools,
  			excludeTools: sessionOptions.excludeTools,
  			noTools: sessionOptions.noTools,
@@ -624,7 +634,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  		});
  		const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
  		if (created.session.model && cliThinkingOverride) {
-@@ -952,6 +1003,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -952,6 +1006,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	};
  	time("createRuntime");
  	const runtime = await createAgentSessionRuntime(createRuntime, {
@@ -632,7 +642,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  		cwd: sessionManager.getCwd(),
  		agentDir,
  		sessionManager,
-@@ -986,6 +1038,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -986,6 +1041,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.exit(0);
  	}
  
@@ -645,7 +655,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  	// Read piped stdin content (if any) - skip for RPC mode which uses stdin for JSON-RPC
  	let stdinContent: string | undefined;
  	if (appMode !== "rpc") {
-@@ -1029,6 +1087,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1029,6 +1090,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.exit(1);
  	}
  
@@ -654,7 +664,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  	// RPC refreshes catalogs here in the background; interactive mode starts its refresh after TUI initialization.
  	if (!offlineMode && appMode === "rpc") {
  		const controller = new AbortController();
-@@ -1041,10 +1101,13 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1041,10 +1104,14 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  
  	if (appMode === "rpc") {
  		printTimings();
@@ -666,10 +676,11 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
 +			beforeInteractiveQuit: options?.beforeInteractiveQuit,
 +			beforeExternalMessage: options?.beforeExternalMessage,
 +			displayVersion: options?.displayVersion,
++			changelog: options?.changelog,
  			migratedProviders,
  			startupDiagnostics,
  			// A fallback to another model is already in startupDiagnostics.
-@@ -1057,7 +1120,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1057,7 +1124,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tuiMode: parsed.tuiMode,
  			initialThemeSetting: parsed.useTheme,
  			programResumeToken,
@@ -679,7 +690,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..17e3d1afed01707eca916f3f1518078f
  		});
  		if (startupBenchmark) {
  			await interactiveMode.init();
-@@ -1084,6 +1148,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1084,6 +1152,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		printTimings();
  		const exitCode = await runPrintMode(runtime, {
  			mode: toPrintOutputMode(appMode),
@@ -827,7 +838,7 @@ index c40cbeb3f94e9e6ebba80f39a31b71f4f66db7af..942a7d3b45baa50222ea6c4eb5b342e7
  						const choice = HTTP_IDLE_TIMEOUT_CHOICES.find((item) => item.label === newValue);
  						if (choice) {
 diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8e24ba4db 100644
+index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e23b35e1ba 100644
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 @@ -203,7 +203,6 @@ import { refreshModelCatalogs } from "./model-catalog-refresh.ts";
@@ -877,7 +888,18 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  	if (!argv) return undefined;
  	const cwd = sessionManager.getCwd();
  	// pi never changes its working directory, so it is still the one the flags were typed in.
-@@ -488,6 +488,11 @@ function formatLoginProviderCompletionDescription(provider: LoginProviderComplet
+@@ -484,10 +484,24 @@ function formatLoginProviderCompletionDescription(provider: LoginProviderComplet
+ 	return provider.name === provider.id ? authTypes : `${provider.name} · ${authTypes}`;
+ }
+ 
++export interface ManagedChangelogProvider {
++	/** Return Markdown for startup "What's New" (and advance seen version), or undefined if nothing new. */
++	readonly getStartupChangelog: () => string | undefined;
++	/** Return full Markdown for `/changelog`, or undefined if no entries exist. */
++	readonly getFullChangelog: () => string | undefined;
++}
++
+ /**
   * Options for InteractiveMode initialization.
   */
  export interface InteractiveModeOptions {
@@ -886,10 +908,12 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
 +	beforeInteractiveQuit?: (context: ExtensionCommandContext, signal: AbortSignal) => Promise<boolean>;
 +	/** Application identity for the header only; does not affect update or changelog comparisons. */
 +	displayVersion?: string;
++	/** Application-owned changelog for startup "What's New" and `/changelog`. */
++	changelog?: ManagedChangelogProvider;
  	/** Providers that were migrated to auth.json (shows warning) */
  	migratedProviders?: string[];
  	/** Diagnostics collected before the interactive TUI was initialized. */
-@@ -517,6 +522,8 @@ export interface InteractiveModeOptions {
+@@ -517,6 +531,8 @@ export interface InteractiveModeOptions {
  	programResumeToken?: string;
  	/** Restriction and resource flags as typed (`Args.resumeFlags`), repeated in the OSC 7577 resume command. */
  	programResumeFlags?: readonly string[];
@@ -898,7 +922,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  }
  
  interface ExtensionChangelogUpdate {
-@@ -755,7 +762,12 @@ export class InteractiveMode {
+@@ -755,7 +771,12 @@ export class InteractiveMode {
  			this.programResume = new ProgramResumeReporter(
  				options.programResumeToken,
  				() => this.ui.terminal,
@@ -912,7 +936,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  			);
  		}
  		this.runtimeHost.setBeforeSessionInvalidate(() => {
-@@ -1177,9 +1189,10 @@ export class InteractiveMode {
+@@ -1177,9 +1198,10 @@ export class InteractiveMode {
  			// "Pi vX" line instead, with the key hints below it.
  			const showLogo = supportsPiLogo();
  			const withLogo = (hints: string) => {
@@ -925,7 +949,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  			};
  
  			// Build startup instructions using keybinding hint helpers
-@@ -1258,11 +1271,11 @@ export class InteractiveMode {
+@@ -1258,11 +1280,11 @@ export class InteractiveMode {
  
  		// Enable the remaining input handlers only after managed-tool setup completes.
  		this.setupKeyHandlers();
@@ -939,7 +963,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  
  		// Render initial messages AFTER showing loaded resources
  		this.renderInitialMessages();
-@@ -1382,7 +1395,7 @@ export class InteractiveMode {
+@@ -1382,7 +1404,7 @@ export class InteractiveMode {
  		void this.maybeWarnAboutAnthropicSubscriptionAuth();
  
  		// Process initial messages
@@ -948,7 +972,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  			try {
  				await this.session.prompt(initialMessage, { images: initialImages });
  			} catch (error: unknown) {
-@@ -1393,6 +1406,7 @@ export class InteractiveMode {
+@@ -1393,6 +1415,7 @@ export class InteractiveMode {
  
  		if (initialMessages) {
  			for (const message of initialMessages) {
@@ -956,7 +980,17 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  				try {
  					await this.session.prompt(message);
  				} catch (error: unknown) {
-@@ -2433,7 +2447,7 @@ export class InteractiveMode {
+@@ -1488,6 +1511,9 @@ export class InteractiveMode {
+ 		if (this.session.state.messages.length > 0) {
+ 			return undefined;
+ 		}
++		if (this.options.changelog) {
++			return this.options.changelog.getStartupChangelog();
++		}
+ 
+ 		const lastVersion = this.settingsManager.getLastChangelogVersion();
+ 		const changelogPath = getChangelogPath();
+@@ -2433,7 +2459,7 @@ export class InteractiveMode {
  			change.kind === "updated"
  				? `${APP_NAME} was updated to ${change.version} while this session was running (${VERSION})`
  				: `The ${APP_NAME} installation this session runs from was removed or replaced`;
@@ -965,7 +999,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  		const restart = resumeCommand
  			? `Restart with \`${resumeCommand}\` to continue this session.`
  			: `Restart ${APP_NAME}.`;
-@@ -3471,7 +3485,7 @@ export class InteractiveMode {
+@@ -3471,7 +3497,7 @@ export class InteractiveMode {
  				this.editor.setText("");
  				return;
  			}
@@ -974,7 +1008,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  				await this.handleShareCommand();
  				this.editor.setText("");
  				return;
-@@ -3600,6 +3614,8 @@ export class InteractiveMode {
+@@ -3600,6 +3626,8 @@ export class InteractiveMode {
  				}
  			}
  
@@ -983,7 +1017,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  			// Queue input during compaction (extension commands execute immediately)
  			if (this.session.isCompacting) {
  				if (this.isExtensionCommand(text)) {
-@@ -4578,9 +4594,37 @@ export class InteractiveMode {
+@@ -4578,9 +4606,37 @@ export class InteractiveMode {
  	 */
  	private isShuttingDown = false;
  	private terminalLost = false;
@@ -1021,7 +1055,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  		this.isShuttingDown = true;
  		// Keep signal handlers registered until terminal cleanup has completed.
  		// `signal-exit` checks the listener list during the same SIGTERM/SIGHUP
-@@ -4600,7 +4644,7 @@ export class InteractiveMode {
+@@ -4600,7 +4656,7 @@ export class InteractiveMode {
  			this.stop();
  			await flushStdout();
  			killTrackedDetachedChildren();
@@ -1030,7 +1064,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  		}
  
  		// Interactive quit (Ctrl+D, Ctrl+C, /quit, extension shutdown()). Stop the
-@@ -4616,7 +4660,7 @@ export class InteractiveMode {
+@@ -4616,7 +4672,7 @@ export class InteractiveMode {
  		this.stop();
  		await this.runtimeHost.dispose();
  
@@ -1039,7 +1073,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  		if (resumeCommand) {
  			// Own line so the command can be selected with a triple-click (#12237).
  			process.stdout.write(`${chalk.dim("To resume this session:")}\n${resumeCommand}\n`);
-@@ -4626,7 +4670,7 @@ export class InteractiveMode {
+@@ -4626,7 +4682,7 @@ export class InteractiveMode {
  		// dispose() only starts killing a running `!` command, which on Windows loses the race with
  		// exit. After the last await, so it also catches a shell spawned after the abort.
  		killTrackedDetachedChildren();
@@ -1048,7 +1082,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  	}
  
  	/**
-@@ -4644,6 +4688,7 @@ export class InteractiveMode {
+@@ -4644,6 +4700,7 @@ export class InteractiveMode {
  	private handleTerminalLost(error: Error): void {
  		if (this.terminalLost) return;
  		this.terminalLost = true;
@@ -1056,7 +1090,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  		const exit = () => {
  			// dispose() only starts killing a running `!` command (see shutdown()).
  			killTrackedDetachedChildren();
-@@ -4797,6 +4842,8 @@ export class InteractiveMode {
+@@ -4797,6 +4854,8 @@ export class InteractiveMode {
  		const text = (this.editor.getExpandedText?.() ?? this.editor.getText()).trim();
  		if (!text) return;
  
@@ -1065,7 +1099,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  		// Queue input during compaction (extension commands execute immediately)
  		if (this.session.isCompacting) {
  			if (this.isExtensionCommand(text)) {
-@@ -5093,6 +5140,28 @@ export class InteractiveMode {
+@@ -5093,6 +5152,28 @@ export class InteractiveMode {
  		this.showStatus("Queued message for after compaction");
  	}
  
@@ -1094,7 +1128,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  	private isExtensionCommand(text: string): boolean {
  		if (!text.startsWith("/")) return false;
  
-@@ -5251,7 +5320,6 @@ export class InteractiveMode {
+@@ -5251,7 +5332,6 @@ export class InteractiveMode {
  					steeringMode: this.session.steeringMode,
  					followUpMode: this.session.followUpMode,
  					transport: this.settingsManager.getTransport(),
@@ -1102,7 +1136,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  					httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
  					cacheWarmingMode: this.settingsManager.getCacheWarmingMode(),
  					thinkingLevel: this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
-@@ -5322,9 +5390,6 @@ export class InteractiveMode {
+@@ -5322,9 +5402,6 @@ export class InteractiveMode {
  						this.settingsManager.setTransport(transport);
  						this.session.agent.transport = transport;
  					},
@@ -1112,7 +1146,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  					onHttpIdleTimeoutMsChange: (timeoutMs) => {
  						this.settingsManager.setHttpIdleTimeoutMs(timeoutMs);
  						configureHttpDispatcher(timeoutMs);
-@@ -6140,6 +6205,7 @@ export class InteractiveMode {
+@@ -6140,6 +6217,7 @@ export class InteractiveMode {
  	private getLoginProviderOptions(authType?: "oauth" | "api_key"): AuthSelectorProvider[] {
  		const options: AuthSelectorProvider[] = [];
  		for (const provider of this.session.modelRuntime.getProviders()) {
@@ -1120,7 +1154,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  			const authStatus = this.session.modelRuntime.getProviderAuthStatus(provider.id);
  			let status: AuthSelectorStatus | undefined;
  			if (authStatus.configured) {
-@@ -6176,6 +6242,7 @@ export class InteractiveMode {
+@@ -6176,6 +6254,7 @@ export class InteractiveMode {
  
  	private async getLogoutProviderOptions(): Promise<AuthSelectorProvider[]> {
  		return (await this.session.modelRuntime.listCredentials({ signal: AbortSignal.timeout(15_000) }))
@@ -1128,7 +1162,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  			.map(({ providerId, type }): AuthSelectorProvider => {
  				const provider = this.session.modelRuntime.getProvider(providerId);
  				return {
-@@ -6947,14 +7014,7 @@ export class InteractiveMode {
+@@ -6947,14 +7026,7 @@ export class InteractiveMode {
  	}
  
  	private async handleShareCommand(): Promise<void> {
@@ -1144,6 +1178,38 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..ca0ef180346b8f11ad122b4ede5284f8
  	}
  
  	private async handleBugCommand(hint: string | undefined): Promise<void> {
+@@ -7110,16 +7182,21 @@ export class InteractiveMode {
+ 	}
+ 
+ 	private handleChangelogCommand(): void {
+-		const changelogPath = getChangelogPath();
+-		const allEntries = parseChangelog(changelogPath);
+-
+-		const changelogMarkdown =
+-			allEntries.length > 0
+-				? allEntries
+-						.reverse()
+-						.map((e) => normalizeChangelogLinks(e.content, e))
+-						.join("\n\n")
+-				: "No changelog entries found.";
++		let changelogMarkdown: string;
++		if (this.options.changelog) {
++			changelogMarkdown = this.options.changelog.getFullChangelog() ?? "No changelog entries found.";
++		} else {
++			const changelogPath = getChangelogPath();
++			const allEntries = parseChangelog(changelogPath);
++
++			changelogMarkdown =
++				allEntries.length > 0
++					? allEntries
++							.reverse()
++							.map((e) => normalizeChangelogLinks(e.content, e))
++							.join("\n\n")
++					: "No changelog entries found.";
++		}
+ 
+ 		this.chatContainer.addChild(new Spacer(1));
+ 		this.chatContainer.addChild(new DynamicBorder());
 diff --git a/packages/coding-agent/src/modes/print-mode.ts b/packages/coding-agent/src/modes/print-mode.ts
 index 30f464e8ada2e7e5dd4056c550a460fbd53e51cc..00aeeca902265cd925e7a3e66908d7d6ccdf2e92 100644
 --- a/packages/coding-agent/src/modes/print-mode.ts
@@ -3309,10 +3375,10 @@ index 0000000000000000000000000000000000000000..d05c6d619c9f6371d8e3f26f6276b885
 +});
 diff --git a/packages/coding-agent/test/managed-version.test.ts b/packages/coding-agent/test/managed-version.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7b2baeba2d52a48b1d65dc6b380b24a23bcb968
+index 0000000000000000000000000000000000000000..7b334d0b4d8ac5b4df285cde7cce2c8bae641795
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-version.test.ts
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,99 @@
 +import { mkdtempSync, rmSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -3320,6 +3386,7 @@ index 0000000000000000000000000000000000000000..d7b2baeba2d52a48b1d65dc6b380b24a
 +import { VERSION } from "../src/config.ts";
 +import { restoreStdout } from "../src/core/output-guard.ts";
 +import { main } from "../src/main.ts";
++import { InteractiveMode, type ManagedChangelogProvider } from "../src/modes/interactive/interactive-mode.ts";
 +
 +let agentDir: string;
 +beforeEach(() => {
@@ -3346,6 +3413,71 @@ index 0000000000000000000000000000000000000000..d7b2baeba2d52a48b1d65dc6b380b24a
 +		expect(VERSION).toBe("1.8.0");
 +	},
 +);
++
++type ChangelogPrototype = {
++	getChangelogForDisplay(this: {
++		session: { state: { messages: unknown[] } };
++		options: { changelog?: ManagedChangelogProvider };
++		settingsManager?: unknown;
++	}): string | undefined;
++	handleChangelogCommand(this: {
++		options: { changelog?: ManagedChangelogProvider };
++		chatContainer: { addChild: (child: unknown) => void };
++		createChangelogMarkdown: (markdown: string, px: number, py: number) => unknown;
++		ui: { requestRender: () => void };
++	}): void;
++};
++
++const interactivePrototype = InteractiveMode.prototype as unknown as ChangelogPrototype;
++
++test("managed changelog override drives startup What's New and skips resumed sessions", () => {
++	const getStartupChangelog = vi.fn(() => "## 0.15.0\n\n- Managed change");
++	const changelog: ManagedChangelogProvider = {
++		getStartupChangelog,
++		getFullChangelog: () => "## 0.15.0\n\n- Managed change",
++	};
++
++	const fresh = interactivePrototype.getChangelogForDisplay.call({
++		session: { state: { messages: [] } },
++		options: { changelog },
++	});
++	expect(fresh).toBe("## 0.15.0\n\n- Managed change");
++	expect(getStartupChangelog).toHaveBeenCalledTimes(1);
++
++	const resumed = interactivePrototype.getChangelogForDisplay.call({
++		session: { state: { messages: [{ role: "user" }] } },
++		options: { changelog },
++	});
++	expect(resumed).toBeUndefined();
++	expect(getStartupChangelog).toHaveBeenCalledTimes(1);
++});
++
++test("managed changelog override drives /changelog and falls back cleanly when empty", () => {
++	const rendered: string[] = [];
++	const createContext = (full: string | undefined) => ({
++		options: {
++			changelog: {
++				getStartupChangelog: () => undefined,
++				getFullChangelog: () => full,
++			},
++		},
++		chatContainer: { addChild: vi.fn() },
++		createChangelogMarkdown: (markdown: string) => {
++			rendered.push(markdown);
++			return markdown;
++		},
++		ui: { requestRender: vi.fn() },
++	});
++
++	const populated = createContext("## 0.14.0\n\n- Old\n\n## 0.15.0\n\n- New");
++	interactivePrototype.handleChangelogCommand.call(populated);
++	expect(rendered).toEqual(["## 0.14.0\n\n- Old\n\n## 0.15.0\n\n- New"]);
++	expect(populated.ui.requestRender).toHaveBeenCalledTimes(1);
++
++	const empty = createContext(undefined);
++	interactivePrototype.handleChangelogCommand.call(empty);
++	expect(rendered).toEqual(["## 0.14.0\n\n- Old\n\n## 0.15.0\n\n- New", "No changelog entries found."]);
++});
 diff --git a/packages/coding-agent/test/print-mode.test.ts b/packages/coding-agent/test/print-mode.test.ts
 index 67ff1a9c778b928f4cea486c5ec7ef8895f698b3..becd9cabca1f82b660fa352e1edfc30fe3af6611 100644
 --- a/packages/coding-agent/test/print-mode.test.ts

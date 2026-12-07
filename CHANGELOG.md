@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Show Pi Sandbox's own user-facing `WHATS_NEW.md` for interactive startup
+  "What's New" notices and `/changelog`, tracked by product version in
+  `<agent-dir>/pi-sandbox/changelog.json`, and support `--whats-new FILE` in
+  `build:release` / `verify:release` for organization-specific release notes.
+
 ## 0.15.0 - 2026-12-06
 
 ### Breaking changes

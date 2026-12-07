@@ -79,6 +79,7 @@ checksums and transactional installation scripts. Linux defaults are:
 /usr/libexec/pi-sandbox/
   pi-sandbox
   bwrap                         # bundled-provider releases only
+  WHATS_NEW.md                  # managed user-facing What's New notes
   package.json
   release-manifest.json
   sbom.cdx.json
@@ -96,8 +97,9 @@ checksums and transactional installation scripts. Linux defaults are:
 ```
 
 The macOS release archive uses `/usr/local/bin/pi-sandbox` and
-`/usr/local/libexec/pi-sandbox`, with its native `darwin-platform.node` asset.
-Neither client archive includes broker,
+`/usr/local/libexec/pi-sandbox` (including `WHATS_NEW.md`), with its native
+`darwin-platform.node` asset. Upstream Pi's `CHANGELOG.md` is intentionally not
+packaged in either client layout. Neither client archive includes broker,
 collector or systemd units. Local defaults install under the compiled `config_dir`
 (`/etc/pi-sandbox` in the public distribution); service-source archives contain
 no local administrative defaults and create no configuration directory.
@@ -241,7 +243,9 @@ runs the full repository suites, patched-Pi API/integration/theme tests and
 packaged-runtime smoke checks as well as the same build/package/integrity path.
 There is no test-skipping flag and no need to edit source to package a build.
 For example, `--pi-source-archive /path/to/pi-1.8.0-source.tar.gz` supplies the
-same checksum-verified source to either command.
+same checksum-verified source to either command, and `--whats-new /path/to/WHATS_NEW.md`
+packages an organization-specific user-facing `WHATS_NEW.md` without modifying
+the tracked repository checkout.
 
 One strict TOML distribution manifest selects all extension manifests and the
 platform installation layouts. For example:

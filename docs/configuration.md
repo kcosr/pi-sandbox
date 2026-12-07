@@ -73,9 +73,12 @@ overlay common defaults; matching administrator-owned user/group rules then
 combine explicit permissions using least restrictive wins before replacing
 the selected mode's defaults. User rules have no special precedence.
 
-`PI_CODING_AGENT_DIR` and the overriding `--agent-dir DIR` option select user state such as
-sessions, settings, skills, themes, and logs. They never change the administrative
-configuration path or `models_file`.
+`PI_CODING_AGENT_DIR` and the overriding `--agent-dir DIR` option select user
+state such as sessions, settings, skills, themes, and logs. They never change
+the administrative configuration path or `models_file`. Managed interactive
+"What's New" tracking stores its last-seen product version under
+`<agent-dir>/pi-sandbox/changelog.json` without modifying Pi's
+`lastChangelogVersion` in `settings.json`.
 
 Keep an admitted `--config` and `--workspace-mode` before Pi arguments, including
 `--agent-dir`. Terminal resume commands retain this managed prefix and the selected
