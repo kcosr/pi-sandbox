@@ -1041,6 +1041,52 @@ describe("HTTP dispatch and protocol cleanup", () => {
     }
   });
 
+  it("never retries a tool call after HTTP 403 even with multiple auth challenges", async () => {
+    const { runtime, connection } = setup({
+      oauth: { clientId: "sandbox" },
+      timeoutMs: 2_000,
+    });
+    const onUnauthorized = vi.fn(() => Promise.resolve());
+    const auth = { token: () => Promise.resolve("previous"), onUnauthorized };
+    const transport = factoryOptions(runtime).createTransport({ name: "docs" }, "/work", auth);
+    const sent: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>((_url, init) => {
+        sent.push(init?.body);
+        return Promise.resolve(
+          new Response(null, {
+            status: 403,
+            headers: {
+              "WWW-Authenticate":
+                'Basic realm="proxy", Bearer error="insufficient_scope", scope="broker"',
+            },
+          }),
+        );
+      }),
+    );
+    try {
+      await transport.start();
+      const source = item(
+        "search",
+        vi.fn<ToolDefinition["execute"]>(async (_id, params, signal) => {
+          await transport.send(
+            { jsonrpc: "2.0", id: 1, method: "tools/call", params },
+            signal === undefined ? undefined : { signal },
+          );
+          return result;
+        }),
+      );
+      const [tool] = runtime.adaptTools("docs", [source], connection);
+      await expect(invoke(tool!)).rejects.toMatchObject({ code: "error" });
+      expect(onUnauthorized).toHaveBeenCalledOnce();
+      expect(sent).toHaveLength(1);
+    } finally {
+      await runtime.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("preserves the MCP request signal so cancelled sends never reach the HTTP endpoint", async () => {
     const { runtime } = setup();
     const transport = factoryOptions(runtime).createTransport({ name: "docs" });

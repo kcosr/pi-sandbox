@@ -104,11 +104,26 @@ export function createManagedMcpHttpTransport(
   authProvider: AuthProvider | undefined,
   getInvocation?: () => InvocationGuard | undefined,
 ): StreamableHttpTransport {
+  const managedAuthProvider: AuthProvider | undefined =
+    authProvider === undefined
+      ? undefined
+      : {
+          token: () => authProvider.token(),
+          ...(authProvider.onUnauthorized === undefined
+            ? {}
+            : {
+                onUnauthorized: async (context) => {
+                  await authProvider.onUnauthorized!(context);
+                  if (context.response.status !== 401)
+                    throw new Error("MCP OAuth retry requires HTTP 401");
+                },
+              }),
+        };
   return new StreamableHttpTransport({
     url,
     headers: { ...headers },
     maxMessageBytes: MESSAGE_LIMIT,
-    ...(authProvider === undefined ? {} : { authProvider }),
+    ...(managedAuthProvider === undefined ? {} : { authProvider: managedAuthProvider }),
     fetch: async (url, init) => {
       const method: unknown =
         init?.method === "POST" && typeof init.body === "string"

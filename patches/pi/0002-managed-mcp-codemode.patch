@@ -3568,18 +3568,19 @@ index 0000000000000000000000000000000000000000..bd5fd27775210e802a87e1bceb4f0558
 +	});
 +});
 diff --git a/packages/coding-agent/test/mcp-oauth-refresh.test.ts b/packages/coding-agent/test/mcp-oauth-refresh.test.ts
-index a4e1768e4e2402bfe6b0e60f5e22f5cd2ed5b849..8f5f62d0ddae97cd9b8bacc83c08e6a9c335cbde 100644
+index a4e1768e4e2402bfe6b0e60f5e22f5cd2ed5b849..e59a119e642cd584cb78408ed32b6944f2453288 100644
 --- a/packages/coding-agent/test/mcp-oauth-refresh.test.ts
 +++ b/packages/coding-agent/test/mcp-oauth-refresh.test.ts
-@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
+@@ -2,14 +2,16 @@ import { createHash } from "node:crypto";
  import { mkdtempSync, readdirSync, rmSync } from "node:fs";
  import { tmpdir } from "node:os";
  import { join } from "node:path";
 +import { StreamableHttpTransport } from "@earendil-works/pi-mcp";
  import {
++	McpOAuthAuthorizationRequiredError,
  	type McpOAuthServerStore,
  	type McpOAuthSettings,
-@@ -9,7 +10,7 @@ import {
+ 	McpSignInCancelledError,
  	type OAuthChallenge,
  	OAuthIssuerMismatchError,
  } from "@earendil-works/pi-mcp/oauth";
@@ -3588,7 +3589,7 @@ index a4e1768e4e2402bfe6b0e60f5e22f5cd2ed5b849..8f5f62d0ddae97cd9b8bacc83c08e6a9
  import { InMemoryAuthStorageBackend } from "../src/core/auth-storage.ts";
  import {
  	createMcpAuthProvider,
-@@ -17,6 +18,7 @@ import {
+@@ -17,6 +19,7 @@ import {
  	type McpSignInPrompt,
  	signInMcpServer,
  } from "../src/extensions/mcp/oauth.ts";
@@ -3596,7 +3597,7 @@ index a4e1768e4e2402bfe6b0e60f5e22f5cd2ed5b849..8f5f62d0ddae97cd9b8bacc83c08e6a9
  import { startOAuthMcpServer } from "./suite/mcp-oauth-server.ts";
  
  describe("MCP OAuth refresh", () => {
-@@ -26,6 +28,120 @@ describe("MCP OAuth refresh", () => {
+@@ -26,6 +29,180 @@ describe("MCP OAuth refresh", () => {
  		while (cleanups.length > 0) await cleanups.pop()?.();
  	});
  
@@ -3645,6 +3646,66 @@ index a4e1768e4e2402bfe6b0e60f5e22f5cd2ed5b849..8f5f62d0ddae97cd9b8bacc83c08e6a9
 +		expect(connection.state).toBe("needs-auth");
 +		expect(connection.challenge).toBeUndefined();
 +		expect(fetch).not.toHaveBeenCalled();
++	});
++
++	it.each([
++		'Basic realm="proxy", Bearer error="insufficient_scope", scope="broker"',
++		'Bearer error="invalid_token", Bearer error="insufficient_scope", scope="broker"',
++		'Bearer error="INSUFFICIENT_SCOPE", scope="broker"',
++	])("never refreshes or retries a tool call after 403 challenge %s", async (header) => {
++		const server = await startOAuthMcpServer();
++		cleanups.push(server.close);
++		const credentials = new McpOAuthCredentialStore(new InMemoryAuthStorageBackend());
++		const store = credentials.forServer("test", server.url, "managed");
++		const managedOAuth = { fetch: globalThis.fetch, validateUrl: () => {} };
++		await signInMcpServer({
++			serverUrl: server.url,
++			store,
++			settings: { clientId: "managed" },
++			prompt: {
++				showAuthorizationUrl: (url) => void fetch(url),
++				promptForRedirectUrl: (signal) =>
++					new Promise((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true })),
++			},
++			managedOAuth,
++		});
++		const connection = new McpServerConnection({
++			entry: { name: "test", source: "admin", config: { url: server.url, oauth: { clientId: "managed" } } },
++			cwd: process.cwd(),
++			createTransport: (_entry, _cwd, authProvider) =>
++				new StreamableHttpTransport({ url: server.url, authProvider }),
++			credentials,
++			toolsOnly: true,
++			authentication: false,
++			managedOAuth,
++			onTools: () => {},
++		});
++		cleanups.push(() => connection.close());
++		await connection.getClient();
++		server.denyScope(header);
++		await expect(connection.callTool("whoami", {}, {})).rejects.toThrow("requires sign-in");
++		expect(connection.state).toBe("needs-auth");
++		expect(connection.challenge?.error).toBe("insufficient_scope");
++		expect(server.log.filter((entry) => entry === "token refresh")).toEqual([]);
++		expect(server.log.filter((entry) => entry.startsWith("403 "))).toEqual(["403 access-1"]);
++		expect(server.log.filter((entry) => entry.startsWith("call "))).toEqual([]);
++	});
++
++	it("does not refresh after 401 with uppercase INSUFFICIENT_SCOPE", async () => {
++		const { server, process } = await signedIn();
++		server.expireAccessTokens();
++		await expect(
++			process().provider.onUnauthorized?.({
++				response: new Response(null, {
++					status: 401,
++					headers: { "www-authenticate": 'Bearer error="INSUFFICIENT_SCOPE", scope="broker"' },
++				}),
++				serverUrl: new URL(server.url),
++				fetch: globalThis.fetch,
++				token: "access-1",
++			}),
++		).rejects.toBeInstanceOf(McpOAuthAuthorizationRequiredError);
++		expect(server.log.filter((entry) => entry === "token refresh")).toEqual([]);
 +	});
 +
 +	it("waits for an answered rotating refresh when closing a managed connection", async () => {
@@ -3978,7 +4039,7 @@ index 82c9c6b3348a81cc833d29a2a51e2bed0eddeca9..e256e7d8a977560017ec9b819cddd3d9
  	for (const path of ["/.well-known/oauth-authorization-server", "/token"]) {
  		it(`cancels a sign-in waiting on ${path} when the session shuts down`, async () => {
 diff --git a/packages/coding-agent/test/suite/mcp-oauth-server.ts b/packages/coding-agent/test/suite/mcp-oauth-server.ts
-index 317d15cfc50d072eb62663384338e97e7834fd5f..f7ccacdfdabfcbac2cd651b3996a681f87b03a13 100644
+index 317d15cfc50d072eb62663384338e97e7834fd5f..f162f0b1d7ee51bea88ff9769f95c6189f916d2a 100644
 --- a/packages/coding-agent/test/suite/mcp-oauth-server.ts
 +++ b/packages/coding-agent/test/suite/mcp-oauth-server.ts
 @@ -21,7 +21,14 @@ function json(response: ServerResponse, status: number, body: unknown, headers:
@@ -4002,7 +4063,7 @@ index 317d15cfc50d072eb62663384338e97e7834fd5f..f7ccacdfdabfcbac2cd651b3996a681f
  	const refreshTokens = new Set<string>();
  	const challenges = new Map<string, string>();
 +	const sessions = new Map<string, string>();
-+	let scopeDenied = false;
++	let scopeDenied: string | undefined;
  	let issued = 0;
  	let origin = "";
 +	let initializeGate: Promise<void> | undefined;
@@ -4039,12 +4100,13 @@ index 317d15cfc50d072eb62663384338e97e7834fd5f..f7ccacdfdabfcbac2cd651b3996a681f
  		if (message.id === undefined) {
  			response.writeHead(202).end();
  			return;
-@@ -75,12 +101,16 @@ export async function startOAuthMcpServer(
+@@ -75,12 +101,17 @@ export async function startOAuthMcpServer(
  		} else if (message.method === "tools/list") {
  			result = { tools: [{ name: "whoami", inputSchema: { type: "object", properties: {} } }] };
  		} else if (message.method === "tools/call") {
-+			if (scopeDenied) {
-+				response.writeHead(403, { "www-authenticate": 'Bearer error="insufficient_scope", scope="broker"' }).end();
++			if (scopeDenied !== undefined) {
++				log.push(`403 ${token}`);
++				response.writeHead(403, { "www-authenticate": scopeDenied }).end();
 +				return;
 +			}
  			log.push(`call ${token}`);
@@ -4057,7 +4119,7 @@ index 317d15cfc50d072eb62663384338e97e7834fd5f..f7ccacdfdabfcbac2cd651b3996a681f
  	};
  
  	const handle = async (request: IncomingMessage, response: ServerResponse) => {
-@@ -175,6 +205,14 @@ export async function startOAuthMcpServer(
+@@ -175,6 +206,14 @@ export async function startOAuthMcpServer(
  		issueAccessToken: () => issueTokens().access_token,
  		/** Simulates access token expiry. */
  		expireAccessTokens: () => validTokens.clear(),
@@ -4066,8 +4128,8 @@ index 317d15cfc50d072eb62663384338e97e7834fd5f..f7ccacdfdabfcbac2cd651b3996a681f
 +		pauseInitialization: (until: Promise<void>) => {
 +			initializeGate = until;
 +		},
-+		denyScope: () => {
-+			scopeDenied = true;
++		denyScope: (header = 'Bearer error="insufficient_scope", scope="broker"') => {
++			scopeDenied = header;
 +		},
  		close: () =>
  			new Promise<void>((resolve) => {
@@ -4198,7 +4260,7 @@ index 83ce1ed9802fb649d9d06303d857b24fd8c749ea..f31818c2f1c3c4b73be982e4cc6826b1
  export {
  	isMcpServerOverride,
 diff --git a/packages/mcp/src/oauth/auth-provider.ts b/packages/mcp/src/oauth/auth-provider.ts
-index 91b66f170ebc1cf51cc63a2145e107fe39801924..f9d705f96a32c382fe6df4cbb32b61e1d5e71a5a 100644
+index 91b66f170ebc1cf51cc63a2145e107fe39801924..67f384df4e7435c9a6881aee54cbbf6412e5a9fe 100644
 --- a/packages/mcp/src/oauth/auth-provider.ts
 +++ b/packages/mcp/src/oauth/auth-provider.ts
 @@ -58,7 +58,7 @@ export function createMcpAuthProvider(
@@ -4210,7 +4272,25 @@ index 91b66f170ebc1cf51cc63a2145e107fe39801924..f9d705f96a32c382fe6df4cbb32b61e1
  		refreshing ??= store
  			.withRefreshLock(async () => {
  				const state = await store.load();
-@@ -124,7 +124,7 @@ export async function refreshStoredTokens(
+@@ -86,10 +86,14 @@ export function createMcpAuthProvider(
+ 			return (await store.load())?.tokens?.access_token;
+ 		},
+ 		onUnauthorized: async (context) => {
+-			const challenge = parseWwwAuthenticate(context.response.headers.get("www-authenticate"));
++			const parsed = parseWwwAuthenticate(context.response.headers.get("www-authenticate"));
++			const challenge =
++				context.response.status === 403 ? { ...parsed, error: "insufficient_scope" } : parsed;
+ 			options.onChallenge(challenge);
+-			// A refresh keeps the granted scope, so more scope needs a new sign-in.
+-			if (challenge.error === "insufficient_scope") throw new McpOAuthAuthorizationRequiredError();
++			// Only 401 can recover by refreshing the same grant; 403 and insufficient_scope need sign-in.
++			if (context.response.status !== 401 || challenge.error?.toLowerCase() === "insufficient_scope") {
++				throw new McpOAuthAuthorizationRequiredError();
++			}
+ 			await refresh(context.token, context.fetch, challenge);
+ 		},
+ 		settled: async () => {
+@@ -124,7 +128,7 @@ export async function refreshStoredTokens(
  		serverUrl: client.serverUrl,
  		resourceMetadataUrl: options.challenge?.resourceMetadataUrl,
  		authorizationServerMetadataUrl: client.settings.authServerMetadataUrl,
@@ -4233,7 +4313,7 @@ index c8b042d3ac94023eb97360a35afa0b4628ce1022..3952bb667d26baf0701b32b2d1129442
  	clientName: string;
  	/** Omitted: dynamic client registration only. */
 diff --git a/packages/mcp/src/oauth/sign-in.ts b/packages/mcp/src/oauth/sign-in.ts
-index ffae985ef466253c06254c3b296ab4313fe07687..cb391e22af9fc89c1ab4a4b30fa8374b392e4a8e 100644
+index ffae985ef466253c06254c3b296ab4313fe07687..e2e98651d258956e1e26f59a3b72642cfa842591 100644
 --- a/packages/mcp/src/oauth/sign-in.ts
 +++ b/packages/mcp/src/oauth/sign-in.ts
 @@ -30,6 +30,8 @@ export interface McpSignInOptions extends McpOAuthClientOptions {
@@ -4245,9 +4325,12 @@ index ffae985ef466253c06254c3b296ab4313fe07687..cb391e22af9fc89c1ab4a4b30fa8374b
  	/**
  	 * Aborting stops the sign-in at once with `McpSignInCancelledError`, also while `startMcpSignIn` waits
  	 * for the store's refresh lock. A refresh already sent still completes and saves its tokens.
-@@ -78,7 +80,8 @@ export async function startMcpSignIn(options: McpSignInOptions): Promise<McpSign
+@@ -76,9 +78,10 @@ export class McpSignInCancelledError extends Error {
+ export async function startMcpSignIn(options: McpSignInOptions): Promise<McpSignInStart> {
+ 	if (options.signal?.aborted) throw new McpSignInCancelledError();
  	// A refresh keeps the granted scope; a server asking for more needs the browser step.
- 	const stepUp = options.challenge?.error === "insufficient_scope";
+-	const stepUp = options.challenge?.error === "insufficient_scope";
++	const stepUp = options.challenge?.error?.toLowerCase() === "insufficient_scope";
  	if (!stepUp && (await refreshBeforeSignIn(options)) === "AUTHORIZED") return { kind: "authorized" };
 -	return cancellable(options.signal, () => startBrowserStep(options, stepUp));
 +	const start = () => cancellable(options.signal, () => startBrowserStep(options, stepUp));
