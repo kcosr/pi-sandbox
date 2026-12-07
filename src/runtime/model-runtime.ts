@@ -1,30 +1,16 @@
-import { join } from "node:path";
-import {
-  InMemoryCredentialStore,
-  InMemoryModelsStore,
-  type CredentialStore,
-} from "@earendil-works/pi-ai";
-import {
-  getAgentDir,
-  ModelRuntime,
-  type CreateModelRuntimeOptions,
-} from "@earendil-works/pi-coding-agent";
-import { validatePersonalCredential } from "./model-auth.js";
-import { ManagedCredentialStore } from "./model-auth-store.js";
+import { InMemoryModelsStore } from "@earendil-works/pi-ai";
+import { ModelRuntime, type CreateModelRuntimeOptions } from "@earendil-works/pi-coding-agent";
 
 export interface ManagedModelSnapshot {
   readonly models: Readonly<Record<string, unknown>>;
   readonly environment: Readonly<Record<string, string>>;
-  readonly personalProviders: readonly string[];
 }
 
 export interface ManagedModelRuntimeOptions extends CreateModelRuntimeOptions {
   readonly modelsConfig: Readonly<Record<string, unknown>>;
-  readonly credentials: CredentialStore;
   readonly includeBuiltinCatalog: false;
   readonly authPolicy: {
     readonly environment: Readonly<Record<string, string>>;
-    readonly personalProviders: readonly string[];
   };
   readonly readOnlyCredentials?: boolean;
 }
@@ -49,24 +35,52 @@ function assertFactoryOptions(options: Record<string, unknown>): void {
     throw new Error("Managed model runtime does not permit network catalog discovery");
 }
 
-function catalogUsesRadius(models: Readonly<Record<string, unknown>>, providerId: string): boolean {
-  const providers = models.providers as Record<string, { oauth?: unknown }> | undefined;
-  return providers?.[providerId]?.oauth === "radius";
+const MANAGED_MODEL_APIS = new Set(["openai-completions", "openai-responses"]);
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Managed catalogs define complete custom connections; native provider integrations are not admitted. */
+function assertManagedModelCatalog(models: Readonly<Record<string, unknown>>): void {
+  if (!object(models.providers)) throw new Error("Managed models require a providers object");
+  for (const [id, provider] of Object.entries(models.providers)) {
+    if (!object(provider)) throw new Error(`Invalid managed model provider: ${id}`);
+    if (Object.hasOwn(provider, "oauth"))
+      throw new Error(`Managed provider ${id} does not support OAuth or personal model login`);
+    const checkApi = (api: unknown) => {
+      if (typeof api !== "string" || !MANAGED_MODEL_APIS.has(api))
+        throw new Error(`Managed provider ${id} requires openai-completions or openai-responses`);
+    };
+    if (provider.api !== undefined) checkApi(provider.api);
+    if (provider.models !== undefined) {
+      if (!Array.isArray(provider.models))
+        throw new Error(`Invalid managed models for provider ${id}`);
+      for (const model of provider.models) {
+        if (!object(model)) throw new Error(`Invalid managed model for provider ${id}`);
+        checkApi(model.api ?? provider.api);
+        if (
+          typeof (model.baseUrl ?? provider.baseUrl) !== "string" ||
+          !(model.baseUrl ?? provider.baseUrl)
+        )
+          throw new Error(`Managed provider ${id} requires an explicit model baseUrl`);
+      }
+    }
+  }
 }
 
 /** Static catalog/admission checks: no personal storage, interpolation, hardware or network. */
 export async function validateManagedModelConfiguration(
   models: Readonly<Record<string, unknown>>,
-  personalProviders: readonly string[],
 ): Promise<void> {
+  assertManagedModelCatalog(models);
   const options: ManagedModelRuntimeOptions = {
     modelsConfig: models,
-    credentials: new InMemoryCredentialStore(),
     modelsStore: new InMemoryModelsStore(),
     includeBuiltinCatalog: false,
     allowModelNetwork: false,
     refreshOnCreate: false,
-    authPolicy: { environment: {}, personalProviders },
+    authPolicy: { environment: {} },
   };
   const runtime = await ModelRuntime.create(options);
   const error = runtime.getError();
@@ -79,58 +93,16 @@ export function createManagedModelRuntimeFactory(
 ): ManagedModelRuntimeFactory {
   const models = structuredClone(snapshot.models);
   const environment = Object.freeze({ ...snapshot.environment });
-  const personalProviders = Object.freeze([...snapshot.personalProviders]);
-  const googleJson = environment.GOOGLE_APPLICATION_CREDENTIALS_JSON;
-  if (googleJson !== undefined) {
-    let value: unknown;
-    try {
-      value = JSON.parse(googleJson);
-    } catch {
-      throw new Error("Administrative Google credentials are not valid JSON");
-    }
-    if (
-      typeof value !== "object" ||
-      value === null ||
-      Array.isArray(value) ||
-      !("type" in value) ||
-      value.type !== "service_account" ||
-      !("client_email" in value) ||
-      typeof value.client_email !== "string" ||
-      !value.client_email ||
-      !("private_key" in value) ||
-      typeof value.private_key !== "string" ||
-      !value.private_key
-    ) {
-      throw new Error(
-        "Administrative Google credentials require self-contained service-account JSON",
-      );
-    }
-  }
+  assertManagedModelCatalog(models);
   return async (options = {}) => {
     assertFactoryOptions(options as Record<string, unknown>);
-    const credentials = new ManagedCredentialStore(
-      join(getAgentDir(), "auth.json"),
-      personalProviders,
-      (id, value) => {
-        const provider = runtime?.getProvider(id);
-        if (!provider) throw new Error(`Personal authentication provider is unavailable: ${id}`);
-        return validatePersonalCredential(
-          provider,
-          value,
-          environment,
-          catalogUsesRadius(models, id),
-        );
-      },
-      options.readOnlyCredentials === true,
-    );
     const managedOptions: ManagedModelRuntimeOptions = {
       modelsConfig: models,
-      credentials,
       modelsStore: new InMemoryModelsStore(),
       includeBuiltinCatalog: false,
       allowModelNetwork: false,
       refreshOnCreate: false,
-      authPolicy: { environment, personalProviders },
+      authPolicy: { environment },
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
     const runtime = await ModelRuntime.create(managedOptions);

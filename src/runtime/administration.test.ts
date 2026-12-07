@@ -336,7 +336,7 @@ describe("shared administrative source pipeline", () => {
     });
     expect(result.environment.pi.TOKEN).toEqual({ file: "/does-not-exist" });
     expect(result.filesystem.hiddenPaths).toEqual(["~/private"]);
-    expect(validateManagedModelConfiguration).toHaveBeenCalledWith({ providers: {} }, []);
+    expect(validateManagedModelConfiguration).toHaveBeenCalledWith({ providers: {} });
   });
   it("expands resolved environment once without reading overwritten source file references", async () => {
     Object.defineProperty(process, "platform", { value: "linux" });
@@ -432,7 +432,7 @@ describe("shared administrative source pipeline", () => {
     await rm(fixture.models);
     await expect(
       validateAdministrativeConfiguration({ configuration: fixture.configuration, root: staging }),
-    ).resolves.toMatchObject({ configVersion: 16 });
+    ).resolves.toMatchObject({ configVersion: 17 });
     await expect(
       resolveEffectiveAdministrativeConfiguration({ configuration: fixture.configuration }),
     ).rejects.toThrow();

@@ -64,17 +64,20 @@ export class UnsafeManagedArgumentError extends Error {
   }
 }
 
-/** Reject caller input that could alter trusted code loading or manage packages or MCP servers. */
+/** Reject caller input that could alter trusted loading, credentials, packages or MCP servers. */
 export function validateManagedArguments(args: readonly string[]): void {
-  const command = args[0];
-  const nativeAuthLogin = command === "auth" && args[1] === "login";
+  const piArguments = managedExtensionSelection(args).piArguments;
+  const command = piArguments[0];
   if (command !== undefined && MANAGED_COMMANDS.has(command)) {
     throw new UnsafeManagedArgumentError(command);
+  }
+  if (command === "auth" && ["login", "logout"].includes(piArguments[1] ?? "")) {
+    throw new UnsafeManagedArgumentError(`auth ${piArguments[1]}`);
   }
 
   for (const argument of args) {
     if (
-      (RESERVED_ARGUMENTS.has(argument) && !(nativeAuthLogin && argument === "--api-key")) ||
+      RESERVED_ARGUMENTS.has(argument) ||
       RESERVED_PREFIXES.some((prefix) => argument.startsWith(prefix))
     ) {
       throw new UnsafeManagedArgumentError(argument);
@@ -92,14 +95,12 @@ export function validateManagedArguments(args: readonly string[]): void {
     }
   }
   managedToolSelection(args);
-  managedExtensionSelection(args);
 }
 
 export function createManagedPiArguments(args: readonly string[]): string[] {
   validateManagedArguments(args);
   args = managedExtensionSelection(args).piArguments;
   if (args[0] === "auth") {
-    if (args[1] === "login" || args[1] === "logout") return [...args, "--offline"];
     return ["auth", ...args.slice(1), "--offline", "--no-extensions", "--no-builtin-tools"];
   }
   return ["--offline", "--no-extensions", "--no-builtin-tools", ...args];

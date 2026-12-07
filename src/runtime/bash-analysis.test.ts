@@ -30,8 +30,7 @@ function runtime(
   };
   return {
     config: {
-      configVersion: 16,
-      modelAuth: { personalProviders: [] },
+      configVersion: 17,
       skills: { directories: [] },
       exports: { enabled: false },
       codemode: { enabled: false, timeoutMs: 300000 },

@@ -72,7 +72,7 @@ try {
 
   // Installer control-flow coverage; full schema rejection is exercised by parser/runtime tests.
   const validPolicy = await readFile(config, "utf8");
-  const oldPolicy = validPolicy.replace("config_version = 16", "config_version = 14");
+  const oldPolicy = validPolicy.replace("config_version = 17", "config_version = 14");
   const executable = join(installBase, "pi-sandbox");
   const retainedBinary = `${await readFile(executable, "utf8")}# retained binary marker\n`;
   await writeFile(executable, retainedBinary);
@@ -81,7 +81,7 @@ try {
     join(release, "install.sh"),
     [],
     { DESTDIR: installRoot },
-    "config.config_version must be the integer 16",
+    "config.config_version must be the integer 17",
   );
   if (
     (await readFile(config, "utf8")) !== oldPolicy ||
@@ -336,7 +336,7 @@ done
 config_dir=${shellQuote(layout.configuration.configDir)}
 config="$root$config_dir/config.toml"
 ${skillCandidateFixture(layout.libexecDir)}
-grep -q '^config_version = 16$' "$config" || { echo 'config.config_version must be the integer 16' >&2; exit 1; }
+grep -q '^config_version = 17$' "$config" || { echo 'config.config_version must be the integer 17' >&2; exit 1; }
 grep -q '"providers"' "$root$config_dir/models.json"
 case "$operation" in
   --validate-installation) sed -n 's/^backend = "\\([a-z]*\\)"$/\\1/p' "$root$config_dir/config.toml" ;;

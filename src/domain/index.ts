@@ -29,7 +29,6 @@ export type {
   NetworkConfig,
   NetworkMode,
   AccountOverrides,
-  ModelAuthConfig,
   PolicyMode,
   SandboxConfig,
   AuthoredSandboxConfig,

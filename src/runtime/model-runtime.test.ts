@@ -31,7 +31,6 @@ describe("managed model runtime factory", () => {
     const factory = createManagedModelRuntimeFactory({
       models,
       environment: {},
-      personalProviders: [],
     });
     await expect(factory({ [name]: "override" })).rejects.toThrow(/override/);
     expect(create).not.toHaveBeenCalled();
@@ -46,7 +45,6 @@ describe("managed model runtime factory", () => {
     const factory = createManagedModelRuntimeFactory({
       models: source,
       environment,
-      personalProviders: [],
     });
     environment.KEY = "changed";
     source.providers.custom.apiKey = "changed";
@@ -69,21 +67,64 @@ describe("managed model runtime factory", () => {
     const create = vi
       .spyOn(ModelRuntime, "create")
       .mockResolvedValue({ getError: () => "bad catalog" } as ModelRuntime);
-    await expect(validateManagedModelConfiguration(models, ["custom"])).rejects.toThrow(
-      /bad catalog/,
-    );
+    await expect(validateManagedModelConfiguration(models)).rejects.toThrow(/bad catalog/);
     expect(create.mock.calls[0]![0]).toMatchObject({
       allowModelNetwork: false,
       refreshOnCreate: false,
     });
   });
-  it("rejects malformed administrative Google JSON even with personal admission", () => {
-    expect(() =>
-      createManagedModelRuntimeFactory({
-        models,
-        environment: { GOOGLE_APPLICATION_CREDENTIALS_JSON: '{"type":"external_account"}' },
-        personalProviders: ["custom"],
-      }),
-    ).toThrow(/service-account/);
+  it.each([
+    "anthropic-messages",
+    "bedrock-converse-stream",
+    "google-vertex",
+    "google-generative-ai",
+    "azure-openai-responses",
+    "openai-codex-responses",
+    "unknown",
+  ])("rejects unsupported %s before runtime construction", async (api) => {
+    const create = vi.spyOn(ModelRuntime, "create");
+    for (const catalog of [
+      { providers: { custom: { ...models.providers.custom, api } } },
+      { providers: { custom: { ...models.providers.custom, models: [{ id: "one", api }] } } },
+    ]) {
+      expect(() => createManagedModelRuntimeFactory({ models: catalog, environment: {} })).toThrow(
+        /requires openai-/,
+      );
+      await expect(validateManagedModelConfiguration(catalog)).rejects.toThrow(/requires openai-/);
+    }
+    expect(create).not.toHaveBeenCalled();
   });
+  it("rejects OAuth and missing explicit connection details", async () => {
+    for (const catalog of [
+      { providers: { custom: { ...models.providers.custom, oauth: "radius" } } },
+      { providers: { openai: { models: [{ id: "gpt-native" }] } } },
+      { providers: { custom: { api: "openai-completions", models: [{ id: "one" }] } } },
+    ]) {
+      expect(() =>
+        createManagedModelRuntimeFactory({ models: catalog, environment: {} }),
+      ).toThrow();
+      await expect(validateManagedModelConfiguration(catalog)).rejects.toThrow();
+    }
+  });
+  it.each(["openai-completions", "openai-responses"])(
+    "accepts explicitly configured %s connections without personal credentials",
+    async (api) => {
+      const create = vi
+        .spyOn(ModelRuntime, "create")
+        .mockResolvedValue({ getError: () => undefined } as ModelRuntime);
+      const catalog = { providers: { openai: { ...models.providers.custom, api } } };
+      await validateManagedModelConfiguration(catalog);
+      const factory = createManagedModelRuntimeFactory({
+        models: catalog,
+        environment: { KEY: "managed" },
+      });
+      await factory({ refreshOnCreate: false });
+      for (const [options] of create.mock.calls) {
+        expect(options).not.toHaveProperty("credentials");
+        expect(options).not.toHaveProperty("authPath");
+        expect(options).toMatchObject({ includeBuiltinCatalog: false });
+        expect(options).not.toHaveProperty("authPolicy.personalProviders");
+      }
+    },
+  );
 });

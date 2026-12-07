@@ -315,7 +315,7 @@ Linux tests do not qualify those platforms.
 
 ### Workspace modes
 
-Configuration tests qualify schema 16 with partial common values, complete
+Configuration tests qualify schema 17 with partial common values, complete
 invocation replacement, optional bounded descriptions, own-property mode lookup,
 all-mode validation and exhaustive common audit coverage. Invalid unused entries
 and disallowed modes must fail. Verify command-set ID consistency across every
@@ -567,11 +567,12 @@ stacking, login URL hardening, summary reasoning/authentication and session-file
 failure handling. Managed MCP tests check normalized argument snapshots through
 approval and dispatch, formats, references and nullable values. Managed worker
 tests reject ambient capacity overrides while retaining actual-exit accounting.
-Pi 1.8 controls additionally cover injected native login/logout, admission before
-credential effects, suppressed MCP configuration from auth CLI login and pending token-write
-completion; both OpenRouter image JSON APIs retain captured auth and headers.
-Managed argument tests distinguish login's bare API-key selector from forbidden
-request-key overrides. State-directory and resume tests preserve policy sources,
+Managed model controls reject personal login/logout before prompts, credential
+effects or MCP configuration and never read `auth.json`. Tests reject native
+provider/OAuth catalogs and confirm that native provider IDs cannot inherit
+authentication or models. Offline compatible API dispatch checks preserve the
+configured endpoint, key and username header despite hostile ambient SDK values.
+Managed argument tests continue rejecting request-key overrides. State-directory and resume tests preserve policy sources,
 workspace selection and native restrictions, and cache-default tests retain
 streaming mode while honoring explicit global preferences.
 Stateless MCP tests prove one-send failures, catalog withdrawal after subscription
@@ -579,8 +580,8 @@ termination, and one total setup deadline across a delayed fallback/restart.
 Terminal-loss tests abort pending save confirmation, avoid terminal writes, await
 cleanup and preserve exit status 129. Service protocol tests admit only the exact
 Pi 1.8 model-schema marker for bootstrap and policy inspection.
-Release checks also prove the configured-only catalog across model types
-and refreshes, build and inspect the static
+Release checks also prove the configured-only compatible catalog across refreshes,
+build and inspect the static
 Rust service, and inspect the final Bun application and release archive. The
 packaged executable diagnostic also proves that only the administrative model
 catalog is exposed. Its offline RPC lifecycle checks create new sessions, resume

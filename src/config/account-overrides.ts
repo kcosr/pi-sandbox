@@ -71,7 +71,7 @@ export function applyAccountOverrides<PiValue extends AuthoredPiEnvironmentValue
     throw new Error("exports.enabled requires a confined backend after account overrides");
   }
   return Object.freeze({
-    configVersion: 16,
+    configVersion: 17,
     ...(base.extensionGuidance === undefined ? {} : { extensionGuidance: base.extensionGuidance }),
     ...(base.subagents === undefined ? {} : { subagents: base.subagents }),
     codemode: base.codemode,
@@ -81,7 +81,6 @@ export function applyAccountOverrides<PiValue extends AuthoredPiEnvironmentValue
     skills: base.skills,
     exports: base.exports,
     execution: applyExecutionOverride(base.execution, overrides.execution),
-    modelAuth: base.modelAuth,
     network: overrides.network ?? base.network,
     filesystem: Object.freeze({ ...base.filesystem, ...overrides.filesystem }),
     environment: base.environment,

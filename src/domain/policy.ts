@@ -56,9 +56,6 @@ export interface ToolPolicy extends SubjectPolicy {
 export interface AuditConfig {
   readonly enabled: boolean;
 }
-export interface ModelAuthConfig {
-  readonly personalProviders: readonly string[];
-}
 
 export interface ExportsConfig {
   readonly enabled: boolean;
@@ -113,7 +110,7 @@ export interface ManagedEnvironment<PiValue = string> {
 }
 
 export interface SandboxConfig<PiValue = string> {
-  readonly configVersion: 16;
+  readonly configVersion: 17;
   /** Administrator-authored prompt additions, keyed by optional extension ID. */
   readonly extensionGuidance?: Readonly<Record<string, string>>;
   readonly subagents?: SubagentsConfig;
@@ -124,7 +121,6 @@ export interface SandboxConfig<PiValue = string> {
   readonly exports: ExportsConfig;
   readonly skills: SkillsConfig;
   readonly execution: ExecutionConfig;
-  readonly modelAuth: ModelAuthConfig;
   readonly network: NetworkConfig;
   readonly filesystem: FilesystemConfig;
   readonly environment: ManagedEnvironment<PiValue>;

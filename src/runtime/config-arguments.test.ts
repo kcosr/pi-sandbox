@@ -41,21 +41,24 @@ describe("managed user-state directory", () => {
     });
   });
 
-  it("recognizes native authentication after removing a leading state directory", () => {
+  it("admits auth inspection but rejects login after removing a leading state directory", () => {
     expect(
       parseSandboxArguments(
-        ["--agent-dir", "state", "auth", "login", "configured", "--api-key"],
+        ["--agent-dir", "state", "auth", "check", "--provider", "configured"],
         managed,
         "/srv/work",
       ),
     ).toEqual({
       configPath: managed.configuration.configPath,
       agentDir: "/srv/work/state",
-      piArgs: ["auth", "login", "configured", "--api-key"],
+      piArgs: ["auth", "check", "--provider", "configured"],
     });
     for (const command of [
       ["install", "unsafe"],
       ["mcp", "add"],
+      ["auth", "login", "configured"],
+      ["auth", "logout", "configured"],
+      ["--disable-extension", "git", "auth", "login", "configured"],
       ["auth", "login", "configured", "--api-key=secret"],
     ])
       expect(() => parseSandboxArguments(["--agent-dir", "state", ...command], managed)).toThrow(

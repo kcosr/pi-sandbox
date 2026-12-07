@@ -1,4 +1,4 @@
-config_version = 16
+config_version = 17
 models_file = "/etc/pi-sandbox-service/main/audit-only-models.json"
 
 [codemode]
@@ -81,6 +81,3 @@ allowed = ["host"]
 
 [workspace.modes.host]
 description = "Work in the host project with approval for changes."
-
-[model_auth]
-personal_providers = []

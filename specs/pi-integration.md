@@ -92,7 +92,7 @@ local descriptor with a true override flag admits a leading `--config FILE` or
 and never fall back after an invalid selection. No runtime source switch exists.
 
 A service bootstrap returns authored policy, joined overrides, resolved scoped
-environment and a parsed models object. Local loading reads schema-16 TOML and its
+environment and a parsed models object. Local loading reads schema-17 TOML and its
 absolute `models_file` as the invoking user, resolves effective main references,
 and supplies an empty override. Shared validators select one complete workspace
 mode, apply account policy once, expand account values and build one immutable
@@ -103,39 +103,35 @@ The managed Pi runtime receives an object catalog and captured Pi environment.
 It must retain the snapshot for refresh, session replacement and managed children,
 without temporary model/config files, source rereads, built-in catalog repair,
 personal `models.json`, persistent model cache or downloaded OpenRouter models.
-Malformed/schema-invalid catalogs, command expressions, unknown APIs and invalid
-personal-provider admission fail before model/MCP/executor effects. `$schema` is
-editor metadata only. Configured native provider implementations remain usable.
-Custom model-ID CLI behavior within configured providers remains native Pi;
-provider services enforce model-ID access limits.
+Malformed/schema-invalid catalogs, command expressions and unsupported APIs fail
+before model/MCP/executor effects. `$schema` is editor metadata only. Every
+configured model must select `openai-completions` or `openai-responses` and an
+explicit base URL, directly or through its provider. Native provider IDs must not
+inherit built-in models, authentication, metadata or routing. Custom model-ID CLI
+behavior within configured providers remains native Pi; provider services enforce
+model-ID access limits.
 
-Model auth uses only the captured administrative environment, including keys,
-headers, OAuth settings and SDK routing. Reject CLI/SDK/runtime key and auth-env
-overrides and authored `!command` expressions. Missing key/header variables have
-provider/model-local availability semantics, without ambient repair. Validate
-provider headers in `checkAuth` and model/override headers in all typed availability
-views. Resolved bytes are opaque. Preserve explicit unauthenticated/proxy modes.
+Model auth uses only the captured administrative environment for keys and headers.
+Reject CLI/SDK/runtime key and auth-env overrides and authored `!command`
+expressions. Missing key/header variables have provider/model-local availability
+semantics, without ambient repair. Validate provider headers in `checkAuth` and
+model/override headers in all typed availability views. Resolved bytes are opaque.
+Unauthenticated compatible endpoints may use an explicitly configured dummy key.
 
-Main `model_auth.personal_providers` admits only configured provider IDs. Default
-admission is empty. Read admitted personal records through a bounded raw literal
-store, never already-resolved `AuthStorage`; use atomic locked writes and preserve
-unadmitted records. A present valid personal credential wins; invalid records or
-refresh failures do not fall back to administrative identity. Retain native
-API-key/OAuth/cloud methods while rejecting arbitrary env/routing/header overrides,
-command-based credential sources and ambient cloud default chains. Personal
-OAuth-derived endpoints must equal administrative endpoints for all effective
-models. Explicit cloud profile/file choices remain supported with administrative
-routing. Native auth CLI and UI paths share this same factory and admission.
-Native `auth login` and `auth logout` use the injected factory, suppress login's
-automatic MCP configuration, and await pending credential writes before return.
-Only login's bare `--api-key` method selector is admitted; request-level key
-overrides and `--api-key=VALUE` remain rejected.
+Main schema 17 removes `model_auth`. No managed model operation reads or writes
+personal `auth.json`; native model login/logout and authored OAuth are rejected.
+The credential store is empty and immutable. Native credential inspection uses the
+same administrative factory and cannot select a personal identity. Native auth
+login must reject before prompts, file writes or MCP configuration. Unsupported
+provider implementations remain upstream-owned; do not patch their internal
+OAuth, cloud credentials or SDK behavior. The separate MCP and configuration/audit
+service authentication contracts are unchanged.
 See [models](../docs/models.md) and [managed service](../docs/managed-service.md)
 for the maintained operational contract.
 
 ## Workspace mode resolution
 
-Managed main schema 16 requires workspace definitions, a nonempty allowed list
+Managed main schema 17 requires workspace definitions, a nonempty allowed list
 and an allowed default. Every operational launch selects one defined mode.
 Preserve the prefix `[--config FILE] [--workspace-mode NAME] [Pi arguments...]`;
 accept the selector's equals form, reject duplicates/misplacement and consume it
@@ -196,8 +192,9 @@ account overrides. Add no automatic output or mode labels to model prompts.
 ## User state
 
 Pi's normal `PI_CODING_AGENT_DIR` environment variable remains supported. It
-selects user state, including credentials, sessions, settings, skills, themes,
-logs, and caches. It must not affect:
+selects user state, including sessions, settings, skills, themes, logs and caches.
+Managed model authentication does not consume personal credentials in that directory.
+User-state selection must not affect:
 
 - the build-selected source, endpoint or local policy path;
 - the captured administrative catalog;
@@ -205,9 +202,9 @@ logs, and caches. It must not affect:
 - extension loading; or
 - tool implementations.
 
-Interactive authentication and retained credentials remain per-user only for
-providers explicitly admitted by main policy. The administrator controls all
-provider/model definitions, environment and routing.
+The administrator controls all provider/model definitions, credentials, environment
+and routing. Personal model login is unavailable; user-state selection cannot
+change that authority.
 
 The main configuration expands bare `~` and a leading `~/` in main-policy hidden paths and
 configured scoped environment string values, including user/group values after the
@@ -292,14 +289,17 @@ source, identity and deployment contract.
 
 ## Required Pi patch behavior
 
-Keep the patch series as small and generic as practical. Against Pi 1.8.0 the
+Keep the patch series as small and generic as practical. Only supported managed
+features and their admission boundaries justify downstream patches. Do not add
+repairs for native providers or other integrations excluded from the managed
+product. Against Pi 1.8.0 the
 ordered series has three subject patches:
 
 | Patch                             | Integration responsibility                                                                                                                     |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0001-managed-runtime.patch`      | Entry-point and SDK hooks, tool exclusion, sharing, lifecycle, skills, display, selected host tools, input admission and resume/cache defaults |
 | `0002-managed-mcp-codemode.patch` | Injected MCP connections, bounded transports, catalog admission and Code Mode execution limits                                                 |
-| `0003-managed-model-auth.patch`   | Object catalogs, captured environment, explicit credential sources and native authentication admission                                         |
+| `0003-managed-model-auth.patch`   | Configured compatible-model catalogs, captured environment and administrative-only model credentials                                           |
 
 Together they provide these seams:
 
@@ -402,24 +402,18 @@ Together they provide these seams:
     API, repaint timer, custom footer or feature-specific rendering logic.
     Ordinary unpatched Pi extensions continue using the same public status API.
 
-13. `0003-managed-model-auth.patch` adds a strict object model source,
-    authoritative environment/auth policy, raw bounded atomic auth storage backend
-    and explicit personal admission. Object refresh never reads model files. Native
-    auth CLI paths use the injected runtime even for read-only/no-refresh credential
-    printing; print-by-model includes configured administrative providers. Login,
-    logout, SDK keys and runtime keys enforce admission before effects. Provider
-    composition, every typed model view, OAuth host/callback/header resolution and
-    cloud adapters use the captured environment. Preserve ordinary Pi behavior
-    when these embedding options are absent. Explicit profile/file cloud methods
-    must retain supported native methods without subprocess/default-chain escape.
-    Test real SDK construction with fake transports, not only resolver mocks.
-    Include OpenRouter image requests, authoritative HTTP proxy/no-proxy resolution,
-    native Copilot `availableModelIds` / `availableClassifierModelIds`, Radius on native provider IDs and corrupt
-    personal-record replacement. Retain external-account authorized-user Google
-    ADC and replace only the pinned Google AWS federation supplier seam to prevent
-    ambient identity/region lookup while retaining native signing and selected
-    metadata/routing. The private supplier-field seam must fail clearly if the
-    pinned dependency changes and has a real offline signing negative control.
+13. `0003-managed-model-auth.patch` adds a strict object model source and
+    authoritative environment/auth policy. Object refresh never reads model files.
+    Configured-only runtimes have no native provider base, no credential-file
+    backend and no personal login/logout. Native credential inspection resolves
+    only administrative keys/headers; SDK/runtime overrides are rejected before
+    effects. Compatible OpenAI completions/responses SDK construction must not
+    repair missing values with ambient keys, account IDs or custom headers.
+    Test real compatible API dispatch with fake transports, including hostile
+    ambient values and configured username headers. Reject unsupported model APIs
+    and authored OAuth at admission instead of carrying hardening patches for
+    unused native providers. Preserve ordinary Pi behavior when managed embedding
+    options are absent; standalone extensions must not acquire managed restrictions.
 
 14. The runtime patch exposes awaited `beforeExternalMessage` only on external TUI,
     print and RPC adapters, after initial extension `session_start`. It runs before
@@ -552,7 +546,7 @@ write/edit coordination across complete mutations and bounded transport frames,
 arguments, input and output. Backpressure must not eagerly encode arbitrarily many
 requests, and whole-frame control priority must keep cancellation/close responsive.
 
-Managed schema 16 rejects `process_lifetime`; standalone schema 6 removes
+Managed schema 17 rejects `process_lifetime`; standalone schema 6 removes
 `processLifetime`. One lifecycle permits background descendants to survive normal
 completion and logical session changes. Per-request cancellation, timeout,
 overflow, callback/spawn failure affect only that request; nonzero exit is normal.
@@ -611,7 +605,7 @@ bind would mask private `/tmp`. Existing root and private-system-path overlap
 rejections remain enforced. The setting applies to built-ins and user shell;
 managed host tools retain their declared host authority.
 
-Managed schema 16 requires `[filesystem].denied_paths`, empty for
+Managed schema 17 requires `[filesystem].denied_paths`, empty for
 Bubblewrap/direct. macOS Seatbelt rejects hidden paths
 and local networking, and accepts canonical existing file/directory denials, skipping missing targets at startup.
 Symlink components, non-directory ancestors, special files and permission errors

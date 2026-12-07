@@ -144,7 +144,6 @@ describe("managed user-state startup", () => {
           parseAgentDir: false,
           includeBuiltinTools: false,
           defaultCacheWarmingMode: "streaming",
-          allowAuthMcpConfiguration: false,
           resumeCommandPrefix: [
             process.execPath,
             "--config",
@@ -200,7 +199,6 @@ describe("managed user-state startup", () => {
       expect(createManagedModelRuntimeFactory).toHaveBeenCalledWith({
         models,
         environment: { PI_CODING_AGENT_DIR: configuredState, STATE_FIXTURE: "administrative" },
-        personalProviders: [],
       });
       expect(process.env.PI_CODING_AGENT_DIR).toBe(ambientState);
       expect(process.env.STATE_FIXTURE).toBeUndefined();

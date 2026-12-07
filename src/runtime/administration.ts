@@ -161,7 +161,7 @@ export async function resolveEffectiveAdministrativeConfiguration(
     snapshot,
     options.workspaceMode,
   );
-  await validateManagedModelConfiguration(snapshot.models, overridden.modelAuth.personalProviders);
+  await validateManagedModelConfiguration(snapshot.models);
   const expanded = expandManagedHomePaths(
     overridden.filesystem,
     snapshot.environment,
@@ -205,7 +205,7 @@ export async function validateAdministrativeConfiguration(
   assertLocalAuditEndpoint(source, policy);
   const config = policy.workspace.modes[policy.workspace.default]!.config;
   const models = await readModelConfiguration(underRoot(root, modelsFile));
-  await validateManagedModelConfiguration(models, config.modelAuth.personalProviders);
+  await validateManagedModelConfiguration(models);
   if (options.candidatePayload !== undefined)
     await validateCandidateSkills(config.skills.directories, options.candidatePayload, false);
   return config;
@@ -317,7 +317,6 @@ export async function runAdministrativeCommand(
     createManagedModelRuntimeFactory({
       models: result.models,
       environment: result.config.environment.pi,
-      personalProviders: result.config.modelAuth.personalProviders,
     });
     await validateCandidateSkills(result.config.skills.directories, candidate, true);
     const layout = candidateLayout(candidate);
@@ -351,7 +350,7 @@ export async function runAdministrativeCommand(
           throw new Error(`Compiled Bubblewrap lacks required capability ${option}`);
     }
     process.stdout.write(
-      `${JSON.stringify({ status: "valid", policy_schema: 16, platform: process.platform, revision: result.provenance.source === "service" ? result.provenance.revision : undefined })}\n`,
+      `${JSON.stringify({ status: "valid", policy_schema: 17, platform: process.platform, revision: result.provenance.source === "service" ? result.provenance.revision : undefined })}\n`,
     );
     return true;
   }
@@ -371,10 +370,10 @@ export async function runAdministrativeCommand(
     const result = parseServiceResponse(envelope, "bootstrap", envelope.request_id, 200);
     const snapshot = validateBootstrapResult(result, managedExtensionCatalog);
     const { config } = selectSnapshot(snapshot);
-    await validateManagedModelConfiguration(snapshot.models, config.modelAuth.personalProviders);
+    await validateManagedModelConfiguration(snapshot.models);
     await validateCandidateSkills(config.skills.directories, candidate, false);
     process.stdout.write(
-      `${JSON.stringify({ status: "valid", policy_schema: 16, platform: process.platform, revision: result.policy_revision })}\n`,
+      `${JSON.stringify({ status: "valid", policy_schema: 17, platform: process.platform, revision: result.policy_revision })}\n`,
     );
     return true;
   }

@@ -156,7 +156,7 @@ describe("managed Pi arguments", () => {
     }
   });
 
-  it("permits Pi auth commands", () => {
+  it("permits Pi auth inspection commands", () => {
     expect(() =>
       validateManagedArguments(["auth", "check", "--provider", "managed"]),
     ).not.toThrow();
@@ -177,8 +177,11 @@ describe("managed Pi arguments", () => {
     ["auth", "login", "--api-key", "managed"],
     ["auth", "login", "managed", "--no-browser"],
     ["auth", "logout", "managed"],
-  ])("keeps native credential command grammar intact: %j", (...args) => {
-    expect(createManagedPiArguments(args)).toEqual([...args, "--offline"]);
+    ["--disable-extension", "git", "auth", "login", "managed"],
+    ["--enable-extension=git", "auth", "logout", "managed"],
+  ])("rejects native credential management: %j", (...args) => {
+    expect(() => validateManagedArguments(args)).toThrow(UnsafeManagedArgumentError);
+    expect(() => createManagedPiArguments(args)).toThrow(UnsafeManagedArgumentError);
   });
 
   it.each([

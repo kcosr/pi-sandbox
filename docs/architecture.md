@@ -319,7 +319,7 @@ compiles `allow_config_override = true`. Neither profile can switch sources at
 runtime. Missing or invalid inputs fail without a cache or fallback.
 
 Both sources normalize to authored policy, joined account overrides, resolved
-scoped environment and a parsed model object. Main schema 16 separates common
+scoped environment and a parsed model object. Main schema 17 separates common
 defaults and mode overlays from complete runtime policy. The client validates
 all authored entries and every composed mode, including disallowed definitions,
 before selecting one. Common settings need not be launchable alone. Current
@@ -338,12 +338,12 @@ mode before remaining invocation/execution/MCP overrides apply once.
 
 One captured model object and expanded Pi environment feed the managed model
 runtime, which omits built-in, personal-file and downloaded catalog sources.
-Authentication defaults to administrative credentials; named personal providers
-require main-policy opt-in. Model auth resolves only the captured Pi values,
-without shell-key, command-expression or SDK default-chain fallback. Ordinary
-host consumers retain their existing environment behavior. `PI_CODING_AGENT_DIR`
-selects admitted personal credentials and other user state, never administrative
-sources. See [models and authentication](models.md).
+Only explicit `openai-completions` and `openai-responses` connections are admitted;
+native provider catalogs and authentication are not inherited. Model auth resolves
+only the captured Pi values, without shell-key or command-expression fallback.
+Personal model credentials and login are unsupported. Ordinary Pi consumers retain
+their own model authentication. `PI_CODING_AGENT_DIR` selects sessions, settings and
+other user state, never administrative sources or model credentials. See [models and authentication](models.md).
 
 The effective sandbox environment reaches the cleared confined backend or overlays
 ordinary direct-command environment. Extension scopes reach only their named

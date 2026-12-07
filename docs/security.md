@@ -237,13 +237,11 @@ trust cannot be replaced by policy, user state, CLI or environment.
 
 Both profiles validate one immutable administrative snapshot. Pi's built-in and
 user model catalogs are disabled. Model keys/headers resolve only from the captured
-administrative environment, never ambient shell values or commands. Personal
-credentials require named main-policy admission and cannot change configured
-endpoints/routing or add providers. Invalid personal credentials fail their own
-operation without silently switching identity. Native cloud SDK default chains
-are disabled; selected personal cloud methods remain bounded explicit sources.
-`PI_CODING_AGENT_DIR` may redirect admitted personal state but not administrative
-inputs. Exact `--version` is offline; ordinary help validates source/mode context.
+administrative environment, never ambient shell values or commands. Only explicit
+`openai-completions` and `openai-responses` model connections are admitted; native
+provider authentication and cloud integrations are excluded. Managed model login
+and personal `auth.json` are unused. `PI_CODING_AGENT_DIR` may redirect sessions,
+settings and other user state but not administrative inputs or model credentials. Exact `--version` is offline; ordinary help validates source/mode context.
 
 The Linux service protects its administrative manifest, policy/catalog/rule inputs
 and socket ancestry. HTTPS-only services may run unprivileged, with administrative
@@ -281,7 +279,7 @@ or common audit choices. Mode names/descriptions are display metadata, not
 security assertions. An allowed mode may relax common invocation defaults, and
 ordinary account overrides apply afterward, so the final policy controls access.
 
-Main schema 16 validates every authored entry and every composed mode, even
+Main schema 17 validates every authored entry and every composed mode, even
 disallowed definitions, within a bounded 1 MiB source. Current-platform guards
 run before account resolution and during installation/backend validation, then again
 after account overrides. Actual account/path/CWD/executor checks apply to the
@@ -455,7 +453,7 @@ in Bubblewrap; Seatbelt uses writable real host scratch directories.
 ## Audit correlation
 
 The application and service use strict service protocol version 1; the service
-emits audit record schema 7 and accepts policy schema 16. Records include explicit
+emits audit record schema 7 and accepts policy schema 17. Records include explicit
 Unix/HTTPS identity provenance, service epoch and local/service policy origin. MCP records carry the configured server ID,
 original tool name, and `http` or `stdio` transport. Nested audited calls carry
 `parent_invocation_id` from trusted execution context, never from script arguments.

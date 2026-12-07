@@ -39,10 +39,10 @@ export async function testWorkspaceModes({ launch, configPath, workspace }) {
       },
     };
     const source = stringify(config);
-    await writeFile(configPath, source.replace("config_version = 16", "config_version = 14"));
+    await writeFile(configPath, source.replace("config_version = 17", "config_version = 14"));
     const obsolete = await collect(launch(["--validate-installation"]));
     assert.notEqual(obsolete.code, 0);
-    assert.match(obsolete.stderr, /config_version.*16/);
+    assert.match(obsolete.stderr, /config_version.*17/);
     config.models_file = "/nonexistent/workspace-list-models.json";
     config.environment.pi.MISSING_SECRET = { file: "/nonexistent/workspace-list-secret" };
     await writeFile(configPath, stringify(config));

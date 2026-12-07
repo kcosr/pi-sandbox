@@ -5,7 +5,6 @@ import type {
   ExtensionFactory,
   main,
   ModelRuntime,
-  FileAuthStorageBackend,
 } from "@earendil-works/pi-coding-agent";
 import type { ManagedCodemodeOptions } from "../../src/codemode/index.js";
 import type { ManagedMcpFactory, ManagedMcpOptions } from "../../src/mcp/runtime.js";
@@ -55,18 +54,6 @@ export type ManagedPiContract = [
   Assert<Assignable<ManagedModelRuntimeOptions, PiModels>>,
   Assert<KeysKnown<ManagedModelRuntimeOptions, PiModels>>,
   Assert<KeysKnown<ManagedModelRuntimeOptions["authPolicy"], NonNullable<PiModels["authPolicy"]>>>,
-  Assert<
-    Assignable<
-      { maximumBytes: number; atomicWrites: true },
-      NonNullable<ConstructorParameters<typeof FileAuthStorageBackend>[1]>
-    >
-  >,
-  Assert<
-    KeysKnown<
-      { maximumBytes: number; atomicWrites: true },
-      NonNullable<ConstructorParameters<typeof FileAuthStorageBackend>[1]>
-    >
-  >,
   Assert<Assignable<ManagedModelRuntimeFactory, NonNullable<PiMain["createModelRuntime"]>>>,
   Assert<Assignable<ManagedCodemodeOptions, PiCodemode>>,
   Assert<KeysKnown<ManagedCodemodeOptions, PiCodemode>>,

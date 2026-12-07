@@ -381,7 +381,7 @@ ordinary service validation. Listener `platform` constrains bootstrap/inspection
 audit operations carry no platform claim and accept the specified event boundaries
 from either client OS.
 
-Main policy advances to schema 16 and rules to version 12 based on the stated
+Main policy advances to schema 17 and rules to version 12 based on the stated
 baseline. Keep existing policy shapes except:
 
 - Remove the `identity` table in both profiles: configuration source is build-selected,
@@ -397,8 +397,8 @@ baseline. Keep existing policy shapes except:
   Remove the current blanket macOS broker/audit rejection; macOS still cannot
   select a Unix bootstrap or install the Linux service. All other backend/path/
   network restrictions remain in force.
-- Add required main-only `[model_auth] personal_providers = []`. It is an exact,
-  distinct list of configured provider IDs, empty by default. Rules cannot change it.
+- Remove the obsolete `[model_auth]` table. All model credentials come from the
+  administrative catalog/environment; personal/native model login is unsupported.
 - Retain required `workspace.default`, `workspace.allowed` and `workspace.modes`,
   partial common values, whole invocation-policy replacement, descriptions and
   all-mode validation. Rules retain workspace allowed/default overrides, including
@@ -409,7 +409,7 @@ baseline. Keep existing policy shapes except:
   retain normalized-definition equality for reused IDs across all common/mode
   entries and cannot be redefined by account rules.
 - Remove authored `audit.facility` in both configuration profiles and reject it in
-  schema 16. The listener's required `audit_facility` owns service-side routing;
+  schema 17. The listener's required `audit_facility` owns service-side routing;
   shared policy retains `audit.enabled` and the exhaustive `audit.tools` map.
 
 Assign final version numbers against then-current main at implementation; never
@@ -472,7 +472,7 @@ complete resolved environment and catalog as separate bootstrap fields. It does
 not compose modes or flatten the account patch into common values.
 
 The service interprets `config_version`, `models_file`, scoped `environment`,
-`audit`, `model_auth`, workspace selection metadata, and the rule-controlled portions of `execution`,
+`audit`, workspace selection metadata, and the rule-controlled portions of `execution`,
 `network`, `filesystem`, `tools` and `mcp`. Structural parsing permits partial
 common values: `filesystem.cwd_writable` and the whole top-level `exports` table
 may be absent when modes supply them. The client checks completeness after
@@ -552,7 +552,7 @@ correlation, not idempotency. All object shapes reject unknown and duplicate key
 
 | Operation        | Additional request fields                                                                                            | Exact successful `result` fields                                                         |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `bootstrap`      | `policy_schema: 16`, `model_schema: "pi-1.8.0"`, `client: { platform, architecture, application_version, build_id }` | `policy`, `overrides`, `environment`, `models`, `policy_revision`                        |
+| `bootstrap`      | `policy_schema: 17`, `model_schema: "pi-1.8.0"`, `client: { platform, architecture, application_version, build_id }` | `policy`, `overrides`, `environment`, `models`, `policy_revision`                        |
 | `policy_inspect` | Same compatibility and client fields as `bootstrap`                                                                  | `policy`, `workspace_overrides`                                                          |
 | `audit_open`     | `client_instance_id`, `audit_generation`, `pi_session_id`, `cwd`, `policy_origin`                                    | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`                 |
 | `audit_check`    | `audit_session_id`, `service_epoch`                                                                                  | `audit_session_id`, `service_epoch`, `audit_generation`                                  |
@@ -640,7 +640,7 @@ Its success result is exactly the following shape, inside the common envelope:
 
 The successful bootstrap result has exactly these fields:
 
-- `policy`: the authored common/mode policy as JSON, derived from schema 16.
+- `policy`: the authored common/mode policy as JSON, derived from schema 17.
   Keep `config_version`, `workspace`, shared `audit.tools` and all other authored
   values; omit and reject `models_file` and `identity`. Do not apply account
   patches to this document. Its `environment.pi` contains authored strings or
@@ -680,9 +680,8 @@ and rule joins. It returns exactly `policy` in the same source shape and
 strict nonempty `{ allowed?, default? }` patch. An explicit empty allowed list
 remains distinct from absence and causes the existing no-selectable-mode error.
 Do not open catalogs or secret-reference files, resolve account/home macros or
-apply environment during inspection. Catalog-dependent `model_auth` membership
-checks wait for bootstrap or offline service validation; policy-only shape checks
-still apply. The response can contain authored inline secrets and symbolic source
+apply environment during inspection. Catalog checks wait for bootstrap or offline
+service validation; policy-only shape checks still apply. The response can contain authored inline secrets and symbolic source
 paths, so it has the same authentication, TLS, bounds and log redaction as bootstrap.
 It is inspection data, not a usable runtime bootstrap or a cached startup source.
 
@@ -758,7 +757,7 @@ The service loader resolves requested transport identity, fetches once and valid
 the whole response. It does not inspect local administrative files. Authentication,
 connection, parse or validation failure fails startup without local fallback.
 
-The local loader reads the selected schema-16 TOML using the existing bounded,
+The local loader reads the selected schema-17 TOML using the existing bounded,
 regular-file, strict UTF-8 loader. Validate all authored modes before reading the
 selected catalog or resolving secret references. Read its absolute `models_file`
 once under the same 2 MiB regular-file/fatal-UTF-8 and strict JSON rules as the
@@ -776,7 +775,7 @@ metadata only and are never dereferenced again. No additional user model catalog
 or catalog merge is enabled.
 
 Both loaders converge before executor construction, host integration startup or
-provider requests. The local profile retains the same `model_auth` admission,
+provider requests. The local profile retains the same configured-only model admission,
 captured configured Pi environment, command-free key handling and in-memory model
 runtime as service configuration. User ownership of a local policy allows its
 author to choose that policy; it does not restore ambient authentication fallback
@@ -861,8 +860,8 @@ always injects the object and configured-only catalog controls. An in-memory
 ModelsStore is a cache interface, not a substitute for this catalog-source change.
 
 Static policy/catalog construction uses `refreshOnCreate: false`; network model
-catalog discovery remains disabled. Credential availability and admitted OAuth
-refresh retain ordinary Pi behavior under the managed credential policy below.
+catalog discovery remains disabled. Credential availability uses only the
+administrative snapshot; no native model OAuth flow is admitted.
 Audited tools/exports retain their pre-effect gates. The explicit user-message
 checkpoint below may reject a new prompt before Pi processes it; authentication,
 summaries and background model requests gain no provider-wide audit gate.
@@ -873,269 +872,65 @@ nor prevents access by the owning user/root.
 
 ### Model credentials and interpolation
 
-Preserve `$NAME`/`${NAME}` interpolation and existing `$$`/`$!` literal escaping
-in Pi API-key and header fields without introducing recursive string templating
-across the model document. Resolve using
-the captured managed `environment.pi` after permitted account/machine macro
-expansion. Continue applying that managed Pi environment to the host process at
-the existing startup point, including `PI_CODING_AGENT_DIR` before user-state
-discovery. Other inherited process variables remain available to their existing
-host consumers, but they are not model-auth inputs: every managed resolver reads
-only the captured map, even if later code mutates `process.env`.
+Managed catalogs contain only explicit custom models using `openai-completions`
+or `openai-responses`. Every effective model has an authored API and base URL,
+at provider or model level. Provider IDs are administrative labels, including
+names matching upstream providers; they never inherit native authentication,
+metadata, catalogs, streaming implementations or login methods. Reject every
+unsupported API and any authored `oauth` field in service catalog validation and
+client validation, including static bootstrap/installation validation and direct
+managed factory creation. Empty catalogs contain no available models.
 
-Missing references have provider-local availability semantics. A missing administrative
-API-key variable makes that credential source unavailable; an admitted personal
-credential may still satisfy that provider. A missing configured provider header
-makes that provider unavailable regardless of credential source. A missing
-model-specific header makes that model unavailable. These conditions do not fail
-the entire shared catalog or prevent use of another available configured model.
-Keep ordinary Pi initial-model selection and missing-credential errors when the
-user selects an unavailable model. Report the provider/model and missing variable
-name without a value; never consult ambient variables as a repair. Recheck personal
-availability after login/logout while the managed environment remains fixed.
-Provider `checkAuth` must include configured provider-header availability, for
-API-key and OAuth sources alike. `getAvailable`/`getAllAvailable` and their typed
-views must additionally filter missing model/override headers, using the same
-resolver as request preparation. The pinned provider-only availability checks
-are insufficient; one unavailable model must not hide its usable siblings.
+Native provider integrations (including Anthropic/Claude, OpenAI/Codex login,
+Copilot, Bedrock, Vertex, Azure and Google) are unsupported. Keep their ordinary
+upstream implementations unchanged; do not maintain provider-specific SDK,
+cloud credential or OAuth patches for paths the managed application does not use.
+The two supported generic OpenAI-compatible protocols can target administrator-
+selected local or remote endpoints; this is not a localhost-only restriction.
 
-Malformed catalog/schema, forbidden command expressions, unknown APIs and
-invalid personal-auth admission remain fatal configuration errors. Preserve
-supported catalog authentication fields, including `oauth: "radius"`, subject to
-the personal admission and fixed administrative parameters below. Inspect every
-catalog field Pi treats as a config value: provider `apiKey`, provider `headers`,
-each model's `headers` and each `modelOverrides` entry's `headers`. Reject leading
-`!command` expressions even in currently unavailable providers/models. A new
-upstream config-value field is rejected until this inventory is reviewed.
-Resolved values are opaque: dollar signs, braces and leading exclamation marks
-inside a resolved key/header are not reparsed as expressions or commands.
+Authentication uses only the captured administrative environment and authored
+catalog. Provider API keys and provider/model/override headers may contain literal
+strings or `$VARIABLE` references. Missing variables make the affected credential,
+provider or model unavailable without hiding usable siblings. Reject `!command`
+expressions even in unused entries. Resolved values remain opaque. The retained
+OpenAI-compatible SDK adapter must not obtain keys, endpoints, custom headers or
+username assertions from ambient environment values.
 
-For an administrator-owned provider (the default), use only explicit credentials supplied
-by the administrative snapshot through its catalog or managed Pi environment. This includes
-keys, authentication headers and the explicit cloud credential modes below; preserve
-the existing explicitly configured unauthenticated/proxy modes. Do not read its
-personal `auth.json` record or inherit the built-in provider's environment/profile
-discovery. Missing administrative credentials remain unavailable even when a matching
-shell key, AWS profile, ADC file, workload-identity token file or metadata service
-is present. Reject CLI `--api-key` and SDK/runtime API-key or auth-environment
-overrides before resolution;
-do not silently ignore a user's attempted override.
-
-`model_auth.personal_providers` explicitly allows personal credentials for listed
-configured providers. Only explicit Pi login/storage choices are admitted by this
-opt-in; ambient keys and CLI/runtime credential overrides remain forbidden. A
-stored personal credential wins when present; absence uses the configured administrative
-credential.
-A personal authentication/refresh failure fails that operation and must not
-silently switch to the administrative identity. If neither source provides a credential,
-preserve the provider's ordinary missing-credential error. Invalid/unsupported
-stored credentials are errors, not absence. Personal credentials cannot add
-providers/models or redefine administrative headers, model configuration or the
-administrative snapshot. Default admission is the empty list, including packaged examples.
-
-Read admitted personal records through a raw, bounded, validated credential store
-before stock `AuthStorage.read` can resolve their contents. API-key strings and
-OAuth access/refresh tokens are literal data: no `$` interpolation, `!` execution
-or command-result cache applies to them. Validate records against the pinned
-provider's native credential shape. A personal `env` map is allowed only for the
-typed credential-source fields of its selected native login method, such as an
-AWS profile or Google credentials-file choice; it is not an overlay on managed
-`environment.pi`. Reject unknown fields, command-based credential sources and
-attempts to change administrative endpoint, region, project, location or header
-values. A native record that repeats such routing values must equal the effective
-administrative values. If a required administrative project/location/region is
-absent, the provider is unavailable rather than taking a personal value; native
-login prompt results are validated against the same administrative settings.
-Preserve bounded atomic storage/refresh locking and
-ordinary OAuth refresh persistence. A wrapper around an already-resolved stock
-store is insufficient; `AuthStorage.inMemory` also performs config-value resolution
-today and is not an opaque-key store. Source-derived literal keys use the same
-command-free handling. Leave non-admitted stored records unchanged and unread
-except for bounded parsing needed to preserve the surrounding storage document.
-
-Service-side offline/candidate validation checks `personal_providers` against
-every distinct catalog selectable by the base `models_file` or a structurally
-valid rule's model-source override, not only a particular user's current catalog.
-Read those catalogs sequentially within catalog/file/count bounds without retaining
-all of them or opening secret references. Every listed provider must exist in
-every such catalog; configuration authors must use separate listener policies
-when their admitted provider sets differ. Each bootstrap also checks the selected
-catalog, and the client repeats complete effective admission checks.
-
-### Managed provider and OAuth admission
-
-Preserve the model APIs, compatible custom provider names and catalog capabilities
-already supported by the pinned managed application and its bundled Pi providers.
-Do not add a second API-ID or OAuth-provider allowlist. Keep the existing compiled
-API implementations and native authentication methods, with the credential-source
-and administrative-authority checks in this section. This does not add new APIs,
-user provider code or built-in model discovery. A matching built-in provider ID
-must not re-enable its ambient credential resolver.
-
-Preserve explicit cloud authentication as follows:
-
-- Azure retains its API-key and native endpoint/deployment handling, including
-  `azure-openai-responses` and its `openai-completions` wrapper. Resolve their
-  endpoint, deployment, API version and key only from the administrative catalog
-  and captured Pi environment, then pass explicit SDK options.
-- Bedrock retains bearer-token authentication and explicit AWS access-key/secret
-  pairs with optional session token. Resolve region/endpoint from administrative
-  inputs and pass the credential object or bearer token directly to the SDK.
-  A missing or incomplete explicit source never starts the AWS default chain.
-  Preserve the existing administrator-selected unauthenticated proxy mode.
-- Gemini retains explicit API-key authentication and explicitly selects its
-  non-Vertex SDK mode. Vertex retains explicit API keys and service-account
-  authentication with administrative project/location and endpoint selection.
-  SDK cloud-mode, key, endpoint and project discovery cannot override those values.
-
-For administrator-owned Vertex service accounts, add the narrowly scoped managed input
-`environment.pi.GOOGLE_APPLICATION_CREDENTIALS_JSON`. It contains JSON text and may
-use the existing `{ file = "/administrative/secret/account.json" }` convention: the selected source loader
-reads the contents under the existing bounds and sends an opaque literal. The
-client validates self-contained `type: "service_account"` credentials with the
-required `client_email` and `private_key`, then passes the parsed credentials to
-`GoogleGenAI` as `googleAuthOptions.credentials`, with explicit administrative
-project/location and endpoint options. The pinned Google SDK already supports
-this in-memory input; Pi's current Vertex wrapper needs a small injection seam.
-Never write a temporary credential file or reinterpret
-`GOOGLE_APPLICATION_CREDENTIALS` (a filename) as JSON. Missing credentials make
-the provider unavailable; malformed configured JSON is an invalid administrative input.
-This JSON input does not admit external-account executable/file discovery or an
-ADC fallback. Such credential modes require their own explicit credential source;
-their absence does not exclude the Vertex API.
-
-Personal opt-in retains the native API-key and OAuth login methods of configured
-providers. It also permits an explicit stored native AWS profile or Google
-ADC/service-account-file choice to read that selected personal credential source.
-These reads occur only for the opted-in provider and selected stored method;
-they are never a fallback for missing administrative credentials. Resolve the chosen
-credential source explicitly and inject the resulting credential object/client,
-keeping administrative routing fixed. Do not use an unconstrained SDK default
-chain, AWS `credential_process` or executable external-account authentication.
-Reject those incompatible credential modes with a specific error before execution;
-do not reject the entire cloud API. Ordinary profile/ADC credentials that do not
-require those modes remain usable. API-key/token values remain opaque throughout.
-
-Preserve native OAuth for Anthropic, OpenAI, OpenAI Codex, GitHub Copilot, Kimi and
-other OAuth implementations already bundled with the pinned application when the
-provider is personally admitted. The pinned `openai-chatgpt` name is an OAuth
-implementation module; its provider ID is `openai`. Use the pinned method's
-login/refresh flow. Any endpoint returned or derived by authentication must equal
-the effective administrative model endpoint after the same URL normalization;
-reject mismatches before sending model requests. In particular, Copilot's
-token-derived endpoint is permitted only when it matches that catalog endpoint.
-Authentication may supply its normal protocol headers, including Kimi's
-`Authorization` header. Reject case-insensitive conflicts with administrative
-provider/model authentication or account headers instead of silently overriding
-either side. Apply the same check to personal API-key authentication. Credentials
-cannot change the model catalog or administrative environment.
-
-Retain authored `oauth: "radius"` only when that configured provider is listed in
-`personal_providers` and its gateway/base URL and API are fixed by the administrative
-catalog. A catalog selecting Radius for a provider absent from `personal_providers`
-is a fatal configuration error, not an instruction to strip or disable its OAuth
-configuration. Build the native Radius flow from those administrative parameters.
-Retain its existing trusted-URL validation and browser/device authorization
-discovery through that fixed gateway; token/refresh requests remain at the fixed
-gateway. Login cannot fetch or replace the managed model catalog. A personal
-credential cannot supply a replacement gateway or OAuth configuration. Apply
-endpoint/header consistency checks to every effective model of each personally
-admitted provider. Invalid stored credentials or inconsistent OAuth results make
-that provider unavailable with an actionable error, without administrative-key fallback.
+Remove `model_auth` from policy schema 17. Managed clients never read, write or
+refresh model credentials in personal `auth.json`, and never start native model
+login, logout, OAuth, profile, ADC or cloud default-chain flows. SDK/CLI credential
+and auth-environment overrides fail before effects. This does not change the
+configuration/audit HTTPS Basic credential or MCP credential projection.
 
 ### Required Pi embedding and command seams
 
-Maintain a documented minimal patch set covering each of these seams; the existing
-credential-store parameter alone does not implement this contract:
+- Preserve the strict object catalog, in-memory models store and no remote catalog
+  refresh. `includeBuiltinCatalog: false` supplies no builtin provider bases,
+  not merely an empty builtin model list. Reject authored OAuth in that mode.
+- The managed `authPolicy` supplies only an authoritative environment. It owns an
+  empty read-only credential store and rejects caller-supplied stores, auth paths
+  and auth contexts. It denies model login/logout before prompts, network or writes.
+- Resolve configured credentials and headers through that environment on every
+  retained auth path. Keep the common environment/SDK boundary used by the
+  supported OpenAI-compatible API implementations; remove unused native-provider
+  auth patches and custom personal storage backends.
+- Preserve `auth check` and explicit credential-print commands through the injected
+  managed runtime. Intentional credential output is allowed because the service
+  already supplied those values to the invoking user. `--no-refresh --credentials`
+  must not open a separate raw personal store. Ordinary Pi retains its native
+  credential and OAuth behavior outside managed mode.
+- Test real compatible SDK requests with fake transports under hostile ambient
+  keys, endpoints and username headers. Cover native provider-ID collisions,
+  unsupported provider/model-level APIs, authored OAuth, absent model/base URL
+  definitions, user `auth.json`, direct login/logout, CLI/SDK overrides, disabled
+  built-in catalog refresh and missing provider/model-header availability.
 
-- An immutable object model source survives refresh/recreation, with managed
-  configured-only catalog selection and an in-memory model cache.
-- Inject a `ProviderAuthContext` into `ModelRuntime` and its underlying Models
-  collection. `env(name)` reads only the captured managed Pi map. Administrator-owned
-  resolution never probes ambient credential files; explicitly selected personal
-  file/profile methods use only their admitted credential-source inputs. Pass an
-  authoritative environment mode through config-value/header resolution, provider
-  helpers and SDK construction; neither `process.env` nor Bun's `/proc/self/environ`
-  recovery may repair missing managed values.
-  This includes OAuth `toAuth` provider headers and `ModelRuntime.getAuth` model
-  headers, which currently read credential/ambient environment outside that
-  context. Native OAuth host/callback settings also use the captured map at
-  operation time: Kimi's `KIMI_CODE_OAUTH_HOST`/`KIMI_OAUTH_HOST` and Anthropic/OpenAI's
-  `PI_OAUTH_CALLBACK_HOST` must not read ambient values or capture them at module
-  import. Absent managed overrides retain the native fixed defaults.
-- Managed provider composition retains the bundled APIs and native methods above,
-  replaces inherited ambient auth resolution, and applies raw per-provider credential
-  admission before availability checks, login, refresh, request preparation and
-  dispatch. Caller `apiKey`/auth-`env` overrides and runtime key setters/removers
-  reject before any auth work. Every accepted adapter must prove with negative
-  controls that its SDK cannot rediscover unselected credentials or endpoints.
-  Inject explicit AWS credentials and Google in-memory credentials/auth clients;
-  an authoritative Pi environment alone does not disable a downstream SDK's
-  default chain. Keep these changes as small provider-specific seams in the
-  existing Pi authentication/runtime code, without a parallel provider registry.
-  In Bedrock and Vertex, select an admitted stored personal profile/file/ADC
-  method before considering administrative keys, bearer tokens or service-account JSON;
-  the pinned resolvers' environment-key-first behavior violates that precedence.
-  Exclude Bedrock's ambient `credential-chain` login choice and reject its empty
-  `{ type: "api_key" }` record; retain explicit profile and bearer-token choices.
-- Filter `/login` and `/logout` by administrative provider and method admission.
-  Administrator-owned providers are shown as administrator-managed or omitted from
-  personal-credential selection. Direct attempts reject before a prompt, browser,
-  provider request or storage mutation. The same check applies to SDK login/logout;
-  do not rely only on a credential-store write rejection after a login flow ran.
-- Preserve native `auth check` and credential-print commands, using the same
-  administrative snapshot, managed model runtime and provider admission as the UI.
-  Their explicit credential output (including `--credentials`) is permitted to
-  the invoking user; the selected source has already supplied those values to that user's
-  process. Do not claim secrecy from that user or invent a special redacted CLI.
-  Default refresh behavior still obeys credential admission and endpoint checks.
-  Route the auth-command path through the managed runtime factory too; it must not
-  independently construct a default file-backed runtime or dump the raw store.
-  In particular, `runAuthCommand` must not instantiate `AuthStorage` or
-  `ReadOnlyAuthStorage` before invoking that factory. Pass the read-only credential
-  requirement to the factory, and resolve `--no-refresh --credentials` through a
-  non-refreshing managed-runtime credential read; never call a separately created
-  store's `read` or print its OAuth access token directly. That path performs no
-  refresh or storage mutation and retains admission and literal-value handling.
-  Credential-print model lookup must consider configured providers and their
-  resolved auth type through `checkAuth`, including administrator-only credentials;
-  `listCredentials` enumerates stored records and is not an eligibility filter.
-  List/check/print only configured providers and their admitted resolved sources.
-  Neither an auth command nor `/login` may replace the selected snapshot catalog or
-  bypass its model/auth settings. Local `--config` selection occurs before this shared path. Logs and ordinary diagnostics remain redacted.
-- Availability refresh cannot restore built-in models, ambient auth or a user
-  model file. The small `beforeExternalMessage` callback below provides the explicit
-  retry checkpoint; it adds no audit-specific provider or run-lifecycle framework.
-
-Acceptance must cover the retained APIs and native authentication methods with
-offline provider fixtures, absent managed variables plus populated unselected
-ambient/profile sources, raw personal keys containing `$`/`!`, narrowly admitted
-personal source fields and rejected arbitrary `env` overlays, explicit AWS and
-in-memory Vertex credentials, selected personal profile/ADC sources, rejected
-command-based credential modes, OAuth endpoint/header substitution, fixed Radius
-parameters, CLI/SDK override attempts, login/logout filtering and secret-print
-commands. Cover a shared catalog with one unavailable provider and another usable
-model, and personal credentials satisfying an absent
-administrative key without repairing absent administrative headers. Also cover populated
-administrative credentials alongside a selected personal profile/file, rejected empty
-Bedrock chain records, hostile OAuth environment set before module import,
-provider/model header availability for both API-key and OAuth sources, and
-`auth check --no-refresh --credentials` with an unadmitted personal record.
-Exercise print-by-model without `--provider` for a catalog/environment credential
-without a personal stored record, and
-verify the no-refresh path neither executes config expressions nor writes or
-refreshes credentials. These controls run
-through initial startup, refresh, recreation and managed children.
-
-Use existing in-memory/injected Pi credential and settings interfaces where
-needed. Ordinary user sessions, permitted UI preferences, themes, skills and
-explicitly admitted personal credentials remain user state. They cannot supply
-administrative policy. Parent-session recreation and children reuse the same
-model/environment/auth admission. Preserve MCP's existing explicit projections:
-`headers_from_env`, `bearer_token_from_env` and `env_from_env` read a captured host
-environment overlaid with the managed Pi values. Only administrator-selected
-mapping names are projected. The stricter model-auth environment rule does not
-silently remove ambient inputs from those explicitly configured MCP mappings.
+User sessions, themes, skills and permitted UI preferences remain user state and
+cannot select administrative policy or model authentication. Recreation and
+children reuse the same immutable model/environment snapshot. MCP mappings still
+project explicitly named variables from the captured host environment overlaid
+with managed Pi values; this model-auth simplification does not enable MCP OAuth
+or change that projection contract.
 
 ## Concurrent daemon and resource bounds
 
@@ -1584,7 +1379,7 @@ Local-source builds retain those explicit
 default-file build inputs. Local-source client payloads retain the
 default policy/model files, install them only when absent, preserve existing
 configuration on ordinary upgrades, and retain explicit `--replace-config` with
-the existing backup/rollback behavior. Both use schema 16 and the shared runtime;
+the existing backup/rollback behavior. Both use schema 17 and the shared runtime;
 neither bundles or installs the obsolete per-connection broker/collector services.
 Remove old top-level distribution source/socket/service fields rather than aliasing
 them to the new `configuration` union. Preserve common installation/executable/tool/skill
@@ -1616,7 +1411,7 @@ audit credential are deployment-private under the same rule as service builds.
 ### Compatibility and rollout
 
 A bootstrap/inspection client declares exact service API, wire-policy and model-schema tags:
-API 1, policy schema 16 and model schema `pi-1.8.0` for this baseline, plus platform.
+API 1, policy schema 17 and model schema `pi-1.8.0` for this baseline, plus platform.
 The service accepts only its compiled supported tuple and listener platform; the
 client likewise accepts only that tuple. Version/build strings otherwise provide
 diagnostics, not arbitrary minimum-version policy or proof of executable identity.
@@ -1684,7 +1479,7 @@ Local-source builds retain non-operational `--validate-installation [--root DIR]
 compiled/explicit local policy path and its absolute `models_file` into a staged
 installation tree only for this validation process. It cannot redirect an
 operational launch or a service endpoint. Preserve all-mode source/platform and
-catalog validation, including `model_auth` membership, with secret references,
+catalog validation, including supported APIs and explicit connection settings, with secret references,
 account/home/machine macros and external skill roots left symbolic. Check macro
 syntax and candidate bundled-skill policy/inventory using the shared validators;
 do not read secret-reference files, look up client identity, apply environment,
@@ -1931,14 +1726,11 @@ Required offline acceptance includes:
   rejects literal wrappers, and account patches cannot redirect model/secret reads.
   Symbolic validation rejects malformed rule-contributed macro templates without
   looking up an account/machine or interpreting opaque literal values.
-- No temporary model/config files; no local catalog/ambient/stored credential
-  override for administrator-owned providers in either profile. Validate personal-provider opt-in, admin
-  header precedence, missing variables, literal `$`/`!` values and forbidden commands.
-  Native auth commands use the managed snapshot, including intentional explicit
-  credential output; no auth command can load an alternate catalog or bypass
-  provider admission. Retain Radius only with its admitted fixed administrative settings.
-  Refresh, session recreation and children retain the snapshot and configured-only
-  catalog; authentication refresh does not restore built-in models.
+- No temporary model/config files or local/ambient/personal credential overrides.
+  Qualify only explicitly configured compatible model APIs; reject unsupported APIs,
+  native OAuth and retired `model_auth`. Auth inspection/printing uses the managed
+  snapshot, and login/logout fail before effects. Refresh, recreation and children
+  retain the same catalog/environment without native provider inheritance.
 - Concurrent bootstraps/audit sessions remain independent under slow NSS, slow
   clients, malformed frames, full queues, connection floods and blocked sink I/O.
   Test all byte/count/deadline limits, expiry, independent-handle reclamation,

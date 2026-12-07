@@ -1050,7 +1050,7 @@ mod tests {
             }
         });
         let mut bootstrap = body("bootstrap");
-        bootstrap["policy_schema"] = 16.into();
+        bootstrap["policy_schema"] = 17.into();
         bootstrap["model_schema"] = "pi-1.8.0".into();
         bootstrap["client"] = json!({"platform":"linux","architecture":"x64","application_version":"test","build_id":"test"});
         for (field, supplied) in [

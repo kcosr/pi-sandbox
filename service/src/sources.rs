@@ -113,7 +113,7 @@ pub(crate) fn audit_enabled(listener: &Listener, owner: u32) -> Result<bool> {
     let value = toml_json(
         toml::from_str(std::str::from_utf8(&bytes).map_err(|_| CONFIG)?).map_err(|_| CONFIG)?,
     )?;
-    if value["config_version"] != 16 {
+    if value["config_version"] != 17 {
         return Err(CONFIG);
     }
     audit_shape(&value["audit"])?;
@@ -150,26 +150,14 @@ fn validate_policy(value: &Value) -> Result<()> {
             "extensions",
             "tools",
             "workspace",
-            "model_auth",
         ],
         &["exports", "skills", "subagents", "extension_guidance"],
     )?;
-    if value["config_version"] != 16 || !value["models_file"].as_str().is_some_and(normalized) {
+    if value["config_version"] != 17 || !value["models_file"].as_str().is_some_and(normalized) {
         return Err(CONFIG);
     }
     audit_shape(&value["audit"])?;
     if !rules::validate_environment(&value["environment"]) {
-        return Err(CONFIG);
-    }
-    keys(&value["model_auth"], &["personal_providers"], &[])?;
-    let providers = value["model_auth"]["personal_providers"]
-        .as_array()
-        .ok_or(CONFIG)?;
-    let mut names = BTreeSet::new();
-    if providers.iter().any(|v| {
-        !v.as_str()
-            .is_some_and(|s| !s.is_empty() && s.len() <= 256 && names.insert(s))
-    }) {
         return Err(CONFIG);
     }
     keys(
@@ -311,27 +299,41 @@ fn validate_policy(value: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn catalog(path: &str, policy: &Value, owner: u32) -> Result<Value> {
+pub(crate) fn catalog(path: &str, owner: u32) -> Result<Value> {
     let bytes = read_protected(Path::new(path), 2 * 1024 * 1024, false, owner)?;
     let catalog = strict_json(&bytes).map_err(|_| CONFIG)?;
     if !catalog.is_object() {
         return Err(CONFIG);
     }
     let providers = catalog["providers"].as_object().ok_or(CONFIG)?;
-    let personal = policy["model_auth"]["personal_providers"]
-        .as_array()
-        .ok_or(CONFIG)?;
-    if personal
-        .iter()
-        .any(|v| !v.as_str().is_some_and(|s| providers.contains_key(s)))
-    {
-        return Err(CONFIG);
-    }
-    for (name, provider) in providers {
-        if provider.get("oauth").is_some_and(|v| v == "radius")
-            && !personal.iter().any(|v| v == name)
+    let supported = |value: &Value| {
+        matches!(
+            value.as_str(),
+            Some("openai-completions" | "openai-responses")
+        )
+    };
+    for provider in providers.values() {
+        let provider = provider.as_object().ok_or(CONFIG)?;
+        if provider.contains_key("oauth") || provider.get("api").is_some_and(|api| !supported(api))
         {
             return Err(CONFIG);
+        }
+        if let Some(models) = provider.get("models") {
+            for model in models.as_array().ok_or(CONFIG)? {
+                let model = model.as_object().ok_or(CONFIG)?;
+                if !model
+                    .get("api")
+                    .or(provider.get("api"))
+                    .is_some_and(supported)
+                    || model
+                        .get("baseUrl")
+                        .or(provider.get("baseUrl"))
+                        .and_then(Value::as_str)
+                        .is_none_or(|url| url.is_empty())
+                {
+                    return Err(CONFIG);
+                }
+            }
         }
     }
     Ok(catalog)
@@ -351,7 +353,7 @@ pub(crate) fn bootstrap(
     let models = if inspect {
         None
     } else {
-        Some(catalog(&resolved.models_file, &policy, owner)?)
+        Some(catalog(&resolved.models_file, owner)?)
     };
     policy.as_object_mut().ok_or(CONFIG)?.remove("models_file");
     if Instant::now() >= deadline {
@@ -386,7 +388,7 @@ pub fn validate(manifest: &Manifest) -> Result<()> {
             rules::validate_sources(listener, owner, Instant::now() + Duration::from_secs(30))?;
         catalogs.push(policy["models_file"].as_str().ok_or(CONFIG)?.into());
         for path in catalogs.into_iter().collect::<BTreeSet<_>>() {
-            catalog(&path, &policy, owner)?;
+            catalog(&path, owner)?;
         }
     }
     Ok(())
@@ -571,27 +573,30 @@ mod tests {
         assert!(validate_policy(&source).is_err());
     }
     #[test]
-    fn catalog_rejects_duplicates_and_unadmitted_personal_provider() {
+    fn catalog_accepts_only_explicit_compatible_models() {
         let f = Fixture::new();
+        let path = f.path.join("models.json");
+        for source in [
+            r#"{"providers":{},"providers":{}}"#,
+            r#"{"providers":{"custom":{"oauth":"radius"}}}"#,
+            r#"{"providers":{"custom":{"api":"bedrock-converse-stream"}}}"#,
+            r#"{"providers":{"custom":{"api":"openai-completions","baseUrl":"http://127.0.0.1:8000/v1","models":[{"id":"one","api":"openai-codex-responses"}]}}}"#,
+            r#"{"providers":{"openai":{"models":[{"id":"gpt-native"}]}}}"#,
+            r#"{"providers":{"custom":{"api":"openai-completions","models":[{"id":"one"}]}}}"#,
+        ] {
+            f.write("models.json", source.as_bytes(), false);
+            assert!(
+                catalog(path.to_str().unwrap(), f.owner).is_err(),
+                "{source}"
+            );
+        }
+        for api in ["openai-completions", "openai-responses"] {
+            let source = json!({"providers":{"openai":{"api":api,"baseUrl":"http://127.0.0.1:8000/v1","apiKey":"DUMMY","models":[{"id":"custom"}]}}});
+            f.write("models.json", serde_json::to_vec(&source).unwrap(), false);
+            assert_eq!(catalog(path.to_str().unwrap(), f.owner).unwrap(), source);
+        }
         let mut policy = policy(&f.listener, f.owner).unwrap();
-        f.write("models.json", b"{\"providers\":{},\"providers\":{}}", false);
-        assert!(
-            catalog(
-                f.path.join("models.json").to_str().unwrap(),
-                &policy,
-                f.owner
-            )
-            .is_err()
-        );
-        f.write("models.json", b"{\"providers\":{}}", false);
-        policy["model_auth"]["personal_providers"] = json!(["not-configured"]);
-        assert!(
-            catalog(
-                f.path.join("models.json").to_str().unwrap(),
-                &policy,
-                f.owner
-            )
-            .is_err()
-        );
+        policy["model_auth"] = json!({"personal_providers": []});
+        assert!(validate_policy(&policy).is_err());
     }
 }

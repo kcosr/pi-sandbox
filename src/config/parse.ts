@@ -60,7 +60,6 @@ const ROOT_KEYS = [
   "exports",
   "execution",
   "filesystem",
-  "model_auth",
   "network",
   "environment",
   "extensions",
@@ -460,31 +459,6 @@ function parseSessions(value: unknown, issues: string[]): SessionsConfig | undef
   return Object.freeze({ retentionDays });
 }
 
-function parseModelAuth(value: unknown, issues: string[]): SandboxConfig["modelAuth"] | undefined {
-  if (!isRecord(value)) {
-    issues.push("config.model_auth must be a table");
-    return undefined;
-  }
-  inspectKeys(value, ["personal_providers"], "config.model_auth", issues);
-  const providers = value.personal_providers;
-  if (
-    !Array.isArray(providers) ||
-    providers.length > 256 ||
-    !providers.every(
-      (p): p is string =>
-        typeof p === "string" &&
-        p.length > 0 &&
-        Buffer.byteLength(p) <= 256 &&
-        !/[\p{Cc}\uD800-\uDFFF]/u.test(p),
-    ) ||
-    new Set(providers).size !== providers.length
-  ) {
-    issues.push("config.model_auth.personal_providers must be distinct provider IDs");
-    return undefined;
-  }
-  return Object.freeze({ personalProviders: Object.freeze([...providers]) });
-}
-
 function parseNetwork(value: unknown, issues: string[]): NetworkConfig | undefined {
   if (!isRecord(value)) {
     issues.push("config.network must be a table");
@@ -642,8 +616,8 @@ function parseCompleteConfig(
   }
 
   const configVersion = own(parsed, "config_version");
-  if (configVersion !== 16) {
-    issues.push("config.config_version must be the integer 16");
+  if (configVersion !== 17) {
+    issues.push("config.config_version must be the integer 17");
   }
 
   let codemode;
@@ -663,7 +637,6 @@ function parseCompleteConfig(
   const skills = parseSkills(own(parsed, "skills"), issues);
   const subagents = parseSubagents(own(parsed, "subagents"), issues);
   const sessions = parseSessions(own(parsed, "sessions"), issues);
-  const modelAuth = parseModelAuth(own(parsed, "model_auth"), issues);
   const execution = parseExecution(own(parsed, "execution"), issues);
   const filesystem = parseFilesystem(own(parsed, "filesystem"), issues);
   const network = parseNetwork(own(parsed, "network"), issues);
@@ -744,7 +717,6 @@ function parseCompleteConfig(
     sessions === undefined ||
     skills === undefined ||
     exports === undefined ||
-    modelAuth === undefined ||
     execution === undefined ||
     network === undefined ||
     filesystem === undefined ||
@@ -756,7 +728,7 @@ function parseCompleteConfig(
   }
 
   return Object.freeze({
-    configVersion: 16,
+    configVersion: 17,
     ...(guidanceValue === undefined ? {} : { extensionGuidance: Object.freeze(extensionGuidance) }),
     codemode,
     mcp,
@@ -766,7 +738,6 @@ function parseCompleteConfig(
     ...(subagents === undefined ? {} : { subagents }),
     exports,
     execution,
-    modelAuth,
     network,
     filesystem,
     environment,
@@ -866,8 +837,8 @@ export function parseSourcePolicy(
     issues,
     ["exports", "skills", "subagents", "extension_guidance"],
   );
-  if (own(parsed, "config_version") !== 16) {
-    issues.push("config.config_version must be the integer 16");
+  if (own(parsed, "config_version") !== 17) {
+    issues.push("config.config_version must be the integer 17");
     throw new ConfigError(source, issues);
   }
   const workspace = own(parsed, "workspace");

@@ -7,12 +7,12 @@
 - Upgrade pinned Pi and reusable extension targets to 1.8.0. Rebuild and upgrade
   service-configured clients and their configuration/audit service together:
   bootstrap and policy inspection now require model schema `pi-1.8.0`.
-  Policy schema 16, service API 1, rules 12 and audit records 7 are unchanged.
+  Policy schema advances to 17; service API 1, rules 12 and audit records 7 are unchanged.
   ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
-- Administrative catalogs using `openrouter-images` for the chat-completions
-  image endpoint must rename that API to `openrouter-chat-images`. In Pi 1.8.0,
-  `openrouter-images` selects the separate `/images` endpoint. This applies to
-  both local and service-supplied catalogs.
+- Restrict managed models to explicit `openai-completions` and `openai-responses`
+  connections and administrative credentials. Remove `[model_auth]` from policies;
+  personal model login and native provider integrations are unsupported. Update
+  `config_version` to 17 and remove unsupported API/OAuth entries from catalogs.
   ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
 
 ### Added
@@ -28,11 +28,13 @@
 
 ### Changed
 
-- Incorporate upstream provider, session and terminal fixes while retaining
+- Remove downstream native provider, cloud credential and model OAuth patches;
+  retain the shared catalog and OpenAI-compatible credential/header boundary.
+  ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
+- Incorporate upstream session and terminal fixes while retaining
   managed tool boundaries, streaming cache warming by default, and authoritative
-  native credential commands. Support `--agent-dir` for user state and preserve
-  the selected policy and workspace mode in terminal resume commands. Accept
-  Copilot’s new bounded classifier metadata during personal login and token refresh.
+  credential inspection. Support `--agent-dir` for user state and preserve
+  the selected policy and workspace mode in terminal resume commands.
   ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
 - Support stateless MCP servers through the bounded managed connection path;
   tool requests requiring a resend fail until a fresh authorized invocation.

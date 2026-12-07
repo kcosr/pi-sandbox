@@ -2,9 +2,10 @@
 
 Pi `1.8.0` clients require model-schema marker `pi-1.8.0` for bootstrap and policy
 inspection. Upgrade service-configured clients and the service together; old
-markers are rejected. The policy, rule, service API and audit-record versions
-remain 16, 12, 1 and 7 respectively. Administrative OpenRouter image entries also
-require the [Pi 1.8.0 API-name migration](models.md#pi-180-catalog-migration).
+markers are rejected. Policy schema is now 17; rule version 12, service API 1
+and audit-record schema 7 are unchanged. Remove `model_auth` from policy and use
+only [explicit compatible model connections](models.md#supported-model-connections).
+The service no longer supplies an opt-in for personal model credentials.
 
 ## Configuration profiles
 
@@ -238,7 +239,7 @@ select a composed mode, then overlay the remaining policy once:
 
 A restrictive matching rule cannot revoke another matching grant. Account rules
 cannot define modes, select extensions, change audit choices, add providers to a
-catalog, permit personal login, modify skill roots or choose service routing.
+catalog, enable model login, modify skill roots or choose service routing.
 A model-source override selects a complete administrative catalog. Partial common
 `filesystem`, `exports` and invocation defaults remain valid when every mode
 supplies the required values; the application validates all composed modes.

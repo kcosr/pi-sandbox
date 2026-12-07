@@ -79,7 +79,6 @@ export interface ManagedMainOptions {
   readonly defaultCacheWarmingMode: "streaming";
   readonly resumeCommandPrefix: readonly string[];
   readonly mapResumeFlags: (flags: readonly string[]) => readonly string[];
-  readonly allowAuthMcpConfiguration: false;
   readonly displayVersion: string;
   readonly defaultSkillPaths: readonly string[];
   readonly extensionFactories: Array<{ readonly name: string; readonly factory: ExtensionFactory }>;
@@ -379,7 +378,6 @@ export async function runPiSandbox({
   const modelFactory = createManagedModelRuntimeFactory({
     models,
     environment: identityEnvironment.pi,
-    personalProviders: config.modelAuth.personalProviders,
   });
   const optionalIds = new Set([
     "subagents",
@@ -554,7 +552,6 @@ export async function runPiSandbox({
           workspaceSelection.name,
         ],
         mapResumeFlags: (flags) => createManagedResumeFlags(flags, args),
-        allowAuthMcpConfiguration: false,
         displayVersion: DISPLAY_VERSION,
         defaultSkillPaths: config.skills.directories,
         extensionFactories: [{ name: "pi-sandbox", factory: extension }],

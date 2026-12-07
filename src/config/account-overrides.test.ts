@@ -8,8 +8,7 @@ describe("account overrides", () => {
   it("atomically replaces selected tools and inherits all omitted values", () => {
     const basePolicy = { audit: true, mode: "allow", sessionGrant: "never" } as const;
     const base = {
-      configVersion: 16,
-      modelAuth: { personalProviders: [] },
+      configVersion: 17,
       skills: { directories: [] },
       exports: { enabled: false },
       codemode: { enabled: false, timeoutMs: 300000 },
@@ -149,8 +148,7 @@ describe("account MCP overrides", () => {
     codemode,
   );
   const base: SandboxConfig = {
-    configVersion: 16,
-    modelAuth: { personalProviders: [] },
+    configVersion: 17,
     skills: { directories: [] },
     exports: { enabled: false },
     codemode,
@@ -323,8 +321,7 @@ describe("account MCP overrides", () => {
 describe("account command-class overrides", () => {
   const allow = { audit: true, mode: "allow", sessionGrant: "never" } as const;
   const base = {
-    configVersion: 16,
-    modelAuth: { personalProviders: [] },
+    configVersion: 17,
     skills: { directories: [] },
     exports: { enabled: false },
     codemode: { enabled: false, timeoutMs: 300000 },

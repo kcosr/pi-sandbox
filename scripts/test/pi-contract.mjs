@@ -50,22 +50,6 @@ function removeMember(interfaceName, memberName) {
   };
 }
 
-function removeConstructorOption(className, memberName) {
-  return (source) => {
-    const parsed = ts.createSourceFile("fixture.d.ts", source, ts.ScriptTarget.Latest, true);
-    const declaration = parsed.statements.find(
-      (node) => ts.isClassDeclaration(node) && node.name?.text === className,
-    );
-    assert.ok(declaration);
-    const constructor = declaration.members.find(ts.isConstructorDeclaration);
-    const type = constructor?.parameters[1]?.type;
-    assert.ok(type && ts.isTypeLiteralNode(type));
-    const member = type.members.find((node) => node.name?.getText(parsed) === memberName);
-    assert.ok(member);
-    return source.slice(0, member.getFullStart()) + source.slice(member.end);
-  };
-}
-
 function changeManagementCallback(source) {
   const member = interfaceMember(source, "McpManagementOptions", "updateConfig");
   assert.ok(member.type !== undefined && ts.isFunctionTypeNode(member.type));
@@ -127,27 +111,9 @@ try {
   console.log("Pi contract accepts the actual patched declarations");
 
   const cases = [
-    ...[
-      "parseAgentDir",
-      "defaultCacheWarmingMode",
-      "resumeCommandPrefix",
-      "mapResumeFlags",
-      "allowAuthMcpConfiguration",
-    ].map((field) => [
-      `missing embedding ${field}`,
-      "main.d.ts",
-      removeMember("MainOptions", field),
-    ]),
-    [
-      "missing bounded credential storage",
-      "core/auth-storage.d.ts",
-      removeConstructorOption("FileAuthStorageBackend", "maximumBytes"),
-    ],
-    [
-      "missing atomic credential storage",
-      "core/auth-storage.d.ts",
-      removeConstructorOption("FileAuthStorageBackend", "atomicWrites"),
-    ],
+    ...["parseAgentDir", "defaultCacheWarmingMode", "resumeCommandPrefix", "mapResumeFlags"].map(
+      (field) => [`missing embedding ${field}`, "main.d.ts", removeMember("MainOptions", field)],
+    ),
     [
       "missing stock tool exclusion",
       "main.d.ts",
@@ -180,11 +146,6 @@ try {
       "missing read-only credentials option",
       "core/model-runtime.d.ts",
       removeMember("CreateModelRuntimeOptions", "readOnlyCredentials"),
-    ],
-    [
-      "missing personal admission",
-      "core/authoritative-auth.d.ts",
-      removeMember("ModelRuntimeAuthPolicy", "personalProviders"),
     ],
     [
       "missing authoritative environment",

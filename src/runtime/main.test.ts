@@ -175,8 +175,7 @@ describe("managed extension composition", () => {
     ]);
     const allow = { audit: false, mode: "allow", sessionGrant: "never" } as const;
     const config = {
-      configVersion: 16,
-      modelAuth: { personalProviders: [] },
+      configVersion: 17,
       skills: { directories: [] },
       exports: { enabled: false },
       codemode: { enabled: false, timeoutMs: 300000 },

@@ -1,4 +1,4 @@
-config_version = 16
+config_version = 17
 models_file = "/etc/pi-sandbox/models.json"
 
 [codemode]
@@ -22,9 +22,6 @@ denied_paths = []
 
 [execution]
 backend = "bubblewrap"
-
-[model_auth]
-personal_providers = []
 
 [network]
 mode = "none"

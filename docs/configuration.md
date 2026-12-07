@@ -32,9 +32,10 @@ user-owned model definitions. Service requests never fall back to local files.
 See [managed service](managed-service.md) for the distribution union, identity,
 rule matching and audit endpoint contract.
 
-The main policy owns global `pi`, `sandbox` and extension-scoped environment, plus
-required `[model_auth].personal_providers` (empty by default). The `identity` table
-has been removed; source selection and rule lookup are not runtime policy choices.
+The main policy owns global `pi`, `sandbox` and extension-scoped environment.
+Schema 17 removes `model_auth`; models use administrative credentials only. The
+`identity` table is also rejected; source selection and rule lookup are not runtime
+policy choices.
 Local audit is optional through a compiled `audit_endpoint`; enabling it without
 an endpoint fails source validation. Service builds use their one endpoint for
 bootstrap and audit.
@@ -57,7 +58,7 @@ into this release. An empty table selects none. Each selected extension parses
 its own strict configuration. Runtime paths, user/project extensions, and
 uncompiled extension identifiers are rejected.
 
-Configuration uses main schema 16 and is limited to 1 MiB of UTF-8 source,
+Configuration uses main schema 17 and is limited to 1 MiB of UTF-8 source,
 including when audit is disabled. Configuration is strict: unsupported versions, missing effective tool policies, unknown
 fields, unknown tools, invalid values, duplicate TOML keys, and missing,
 unreadable, or invalid configuration and model files are errors. Startup fails
@@ -72,8 +73,8 @@ overlay common defaults; matching administrator-owned user/group rules then
 combine explicit permissions using least restrictive wins before replacing
 the selected mode's defaults. User rules have no special precedence.
 
-`PI_CODING_AGENT_DIR` and the overriding `--agent-dir DIR` option select user state such as credentials,
-sessions, settings, skills, themes, and logs. It never changes the administrative
+`PI_CODING_AGENT_DIR` and the overriding `--agent-dir DIR` option select user state such as
+sessions, settings, skills, themes, and logs. They never change the administrative
 configuration path or `models_file`.
 
 Keep an admitted `--config` and `--workspace-mode` before Pi arguments, including
@@ -136,7 +137,7 @@ user's agent directory. `--no-skills` removes discovered skills, while explicit
 flag or user/group policy override. `/reload` refreshes contents and preferences;
 restart the application after changing the administrative root list.
 
-This optional field is supported by schema 16. Older incompatible schemas are rejected.
+This optional field is supported by schema 17. Older incompatible schemas are rejected.
 
 ### File-backed Pi environment values
 
@@ -315,7 +316,7 @@ conversation in a new process resolves current policy again.
 ## Complete example
 
 ```toml
-config_version = 16
+config_version = 17
 models_file = "/etc/pi-sandbox/models.json"
 
 [codemode]
@@ -339,9 +340,6 @@ denied_paths = []
 
 [execution]
 backend = "bubblewrap"
-
-[model_auth]
-personal_providers = []
 
 [network]
 mode = "none"
@@ -498,7 +496,7 @@ for ordinary Pi and SDK hosts; managed Pi retains background completion and does
 not expose that option in administrative TOML.
 The standalone-only `forwardActivity` option also defaults off; managed Pi does
 not forward child activity or expose that option in administrative TOML.
-The optional table uses main schema 16; service rules use version 12. Child
+The optional table uses main schema 17; service rules use version 12. Child
 provenance uses service protocol 1 and audit record schema 7.
 
 ## Code mode and MCP servers
@@ -999,7 +997,7 @@ boundary; fatal worker/transport failure may abort the executor. Direct and
 Seatbelt cleanup is best effort. Seatbelt survivors retain their original grants
 after close or owner death; no watcher, helper or grant revocation is provided.
 
-The removed `process_lifetime` field is rejected by managed schema 16. There is
+The removed `process_lifetime` field is rejected by managed schema 17. There is
 one lifecycle contract rather than separate command and sandbox modes.
 
 ## Compiled extensions
@@ -1294,7 +1292,7 @@ command with an unlisted option, is unclassified and uses the main policy.
 
 ### Class policy validation
 
-The table is an additive optional field of configuration schema 16. It accepts
+The table is an additive optional field of configuration schema 17. It accepts
 exactly `mode` (`allow`, `ask` or `deny`) and `session_grant` (`never` or
 `offer`). Availability remains tool-level: `disabled` is not a class mode, and
 Logging stays in common `audit.tools.bash`. Each violation is reported in the ordinary
@@ -1718,7 +1716,7 @@ scope. Restart after changing definitions.
 audit records use `command_class = "configured_command"` and the matching
 `command_set_ids`; `known_read_only_version` still identifies the built-in registry,
 not a safety certification of custom utilities. Service protocol version 1 uses
-record schema 7; main policy is schema 16 and service rules are version 12.
+record schema 7; main policy is schema 17 and service rules are version 12.
 
 An administrator must review the executable's behavior, plugins, configuration,
 response-file syntax and environment dependencies. Configured value-taking options
