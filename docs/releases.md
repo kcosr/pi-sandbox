@@ -11,7 +11,7 @@ and the reusable extension packages:
 | Reusable Git extension      | `packages/git-extension/package.json`       |
 | Reusable subagent extension | `packages/subagents-extension/package.json` |
 
-Product tags use `v<product-version>`, for example `v0.14.0`. During the `0.x`
+Product tags use `v<product-version>`, for example `v0.15.0`. During the `0.x`
 series, new features and breaking changes increment the minor version; fixes
 increment the patch version. Document configuration changes and required
 administrator action in `CHANGELOG.md`. An upstream upgrade does not make the
@@ -25,20 +25,18 @@ application versions:
 
 | Build                                            | Example display                      |
 | ------------------------------------------------ | ------------------------------------ |
-| Clean checkout at `v0.14.0` tag                  | `1.5.0+ps.0.14.0`                    |
-| Untagged Git checkout                            | `1.8.0+ps.0.14.0.dev.gabcdef0`       |
-| Modified Git checkout                            | `1.8.0+ps.0.14.0.dev.gabcdef0.dirty` |
-| Source execution or a build without Git metadata | `1.8.0+ps.0.14.0.dev.source`         |
+| Clean checkout at `v0.15.0` tag                  | `1.8.0+ps.0.15.0`                    |
+| Untagged Git checkout                            | `1.8.0+ps.0.15.0.dev.gabcdef0`       |
+| Modified Git checkout                            | `1.8.0+ps.0.15.0.dev.gabcdef0.dirty` |
+| Source execution or a build without Git metadata | `1.8.0+ps.0.15.0.dev.source`         |
 
-The released `v0.14.0` tag pins Pi `1.5.0`; the current development tree pins
-Pi `1.8.0` without changing the product version or an existing release tag.
-Only a clean checkout at the matching product tag produces a release display.
-Build identity is embedded at build time;
+Only a clean checkout at `v0.15.0` produces the release display for product
+version `0.15.0`, pinned to Pi `1.8.0`. Build identity is embedded at build time;
 launching the application does not query Git. The combined value is a display identifier,
 not the product's release number. Use the product version and tag for release
 ordering; SemVer build metadata does not affect precedence.
 
-The current development pin uses Pi's internal version `1.8.0`, including its update and changelog
+Product version `0.15.0` uses Pi's internal version `1.8.0`, including its update and changelog
 comparisons. Ordinary Pi using the reusable extension keeps its own version
 display.
 
