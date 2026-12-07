@@ -205,12 +205,12 @@ the compiled endpoint. See [configuration modes](configuration.md).
 ## Building a release
 
 The product version is independent of the pinned Pi version. A clean build at
-product tag `v0.15.0` displays `1.8.0+ps.0.15.0` in `pi-sandbox --version` and
+product tag `v0.15.1` displays `1.8.0+ps.0.15.1` in `pi-sandbox --version` and
 the TUI header. Untagged builds include a development suffix and Git revision;
 modified builds also include `.dirty`. Source execution and application builds
 without Git metadata use `.dev.source`; `npm run build:application` supports
 that case. The full release builder requires a Git checkout for source
-provenance. Product version `0.15.0` pins Pi's internal version to `1.8.0`.
+provenance. Product version `0.15.1` pins Pi's internal version to `1.8.0`.
 
 For the Pi `1.8.0` upgrade, rebuild and upgrade service-configured clients and
 their configuration/audit service together. Bootstrap and mode listing require
