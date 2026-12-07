@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-06
+
 ### Breaking changes
 
 - Advance main policy and service bootstrap to schema 18. Set
@@ -34,6 +36,8 @@
 
 ### Changed
 
+- Version the reusable sandbox extension as `0.11.0`, Git extension as `0.4.0`
+  and subagent extension as `0.3.0`; all target Pi `1.8.0`.
 - Remove downstream native provider, cloud credential and model OAuth patches;
   retain the shared catalog and OpenAI-compatible credential/header boundary.
   Managed startup leaves legacy personal credentials untouched, and configured

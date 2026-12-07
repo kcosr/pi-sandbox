@@ -202,14 +202,13 @@ the compiled endpoint. See [configuration modes](configuration.md).
 
 ## Building a release
 
-The product version is independent of the pinned Pi version. Current development
-pins Pi `1.8.0`. A clean build at the earlier
-product tag `v0.14.0` displays `1.5.0+ps.0.14.0` in `pi-sandbox --version` and
+The product version is independent of the pinned Pi version. A clean build at
+product tag `v0.15.0` displays `1.8.0+ps.0.15.0` in `pi-sandbox --version` and
 the TUI header. Untagged builds include a development suffix and Git revision;
 modified builds also include `.dirty`. Source execution and application builds
 without Git metadata use `.dev.source`; `npm run build:application` supports
 that case. The full release builder requires a Git checkout for source
-provenance. The existing `v0.14.0` tag retains its original Pi `1.5.0` pin.
+provenance. Product version `0.15.0` pins Pi's internal version to `1.8.0`.
 
 For the Pi `1.8.0` upgrade, rebuild and upgrade service-configured clients and
 their configuration/audit service together. Bootstrap and mode listing require
@@ -753,8 +752,8 @@ when using dependency scanners.
 
 ## Ordinary Pi extension packages
 
-The release build creates `kcosr-pi-sandbox-extension-0.10.0.tgz`,
-`kcosr-pi-git-extension-0.3.0.tgz` and `kcosr-pi-subagents-extension-0.2.0.tgz`,
+The release build creates `kcosr-pi-sandbox-extension-0.11.0.tgz`,
+`kcosr-pi-git-extension-0.4.0.tgz` and `kcosr-pi-subagents-extension-0.3.0.tgz`,
 each with a SHA256 sidecar. They are independent
 standard extensions for ordinary Pi 1.8.0. Sandbox includes its runtime and
 Bubblewrap worker; Git includes its bounded host runner; subagents use public SDK

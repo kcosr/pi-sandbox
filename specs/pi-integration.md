@@ -31,9 +31,8 @@ pre-1.0 API or launch compatibility paths.
 ## Product boundary
 
 The managed application's `--version` output and TUI header display the pinned
-Pi version followed by the product identity. The existing product tag `v0.14.0`
-retains `1.5.0+ps.0.14.0`; the Pi `1.8.0` development tree retains the product
-version with its development suffix. Untagged Git builds append
+Pi version followed by the product identity, for example `1.8.0+ps.0.15.0` for
+a clean checkout at product tag `v0.15.0`. Untagged Git builds append
 `.dev.g<short-sha>` and modified builds append `.dirty`; source execution or
 application builds without Git metadata use `.dev.source`. The full release
 builder requires Git metadata for source provenance. Compute and embed Git
