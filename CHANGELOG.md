@@ -8,6 +8,7 @@
   "What's New" notices and `/changelog`, tracked by product version in
   `<agent-dir>/pi-sandbox/changelog.json`, and support `--whats-new FILE` in
   `build:release` / `verify:release` for organization-specific release notes.
+  ([#68](https://github.com/kcosr/pi-sandbox/pull/68))
 
 ## 0.15.0 - 2026-12-06
 
