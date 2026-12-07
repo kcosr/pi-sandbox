@@ -38,6 +38,7 @@
 
 - Version the reusable sandbox extension as `0.11.0`, Git extension as `0.4.0`
   and subagent extension as `0.3.0`; all target Pi `1.8.0`.
+  ([#67](https://github.com/kcosr/pi-sandbox/pull/67))
 - Remove downstream native provider, cloud credential and model OAuth patches;
   retain the shared catalog and OpenAI-compatible credential/header boundary.
   Managed startup leaves legacy personal credentials untouched, and configured
