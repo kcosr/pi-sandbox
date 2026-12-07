@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.15.1 - 2026-12-07
+
 ### Added
 
 - Show Pi Sandbox's own user-facing `WHATS_NEW.md` for interactive startup
