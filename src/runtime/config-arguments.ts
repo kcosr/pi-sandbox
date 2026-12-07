@@ -10,6 +10,12 @@ export interface SandboxArguments {
   readonly workspaceMode?: string;
   readonly listWorkspaceModes?: true;
   readonly agentDir?: string;
+  readonly mcpCommand?: ManagedMcpCommand;
+}
+
+export interface ManagedMcpCommand {
+  readonly action: "login" | "logout";
+  readonly id: string;
 }
 
 const MODE_INCOMPATIBLE_ARGUMENTS = new Set([
@@ -106,12 +112,25 @@ export function parseSandboxArguments(
   }
   retainedArguments.push(...piArgs.slice(consumed));
   // The state selector can precede a subcommand, just as in Pi's main entry point.
-  validateManagedArguments(retainedArguments);
+  const [command, action, id] = retainedArguments;
+  let mcpCommand: ManagedMcpCommand | undefined;
+  if (
+    command === "mcp" &&
+    (action === "login" || action === "logout") &&
+    id !== undefined &&
+    /^[a-z][a-z0-9_]{0,31}$/u.test(id) &&
+    retainedArguments.length === 3
+  ) {
+    mcpCommand = { action, id };
+  } else {
+    validateManagedArguments(retainedArguments);
+  }
   return {
     ...(configPath === undefined ? {} : { configPath }),
     piArgs: retainedArguments,
     ...(agentDir === undefined ? {} : { agentDir }),
     ...(workspaceMode === undefined ? {} : { workspaceMode }),
     ...(listWorkspaceModes === undefined ? {} : { listWorkspaceModes }),
+    ...(mcpCommand === undefined ? {} : { mcpCommand }),
   };
 }

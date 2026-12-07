@@ -164,7 +164,7 @@ export function parseMcpConfig(value: unknown, codemode: CodeModeConfig | undefi
         "timeout_ms",
         "tool_rules",
         ...(transport === "http"
-          ? ["headers", "headers_from_env", "bearer_token_from_env"]
+          ? ["headers", "headers_from_env", "bearer_token_from_env", "oauth"]
           : ["args", "env", "env_from_env"]),
       ],
       path,
@@ -207,16 +207,35 @@ export function parseMcpConfig(value: unknown, codemode: CodeModeConfig | undefi
         true,
       );
       disjoint(headers, headersFromEnv, true, path);
+      const hasAuthorization = [...Object.keys(headers), ...Object.keys(headersFromEnv)].some(
+        (name) => name.toLowerCase() === "authorization",
+      );
       const bearerTokenFromEnv = server.bearer_token_from_env;
       if (bearerTokenFromEnv !== undefined) {
         if (typeof bearerTokenFromEnv !== "string" || !isManagedEnvironmentName(bearerTokenFromEnv))
           throw new Error(`${path}.bearer_token_from_env must be an environment variable name`);
-        if (
-          [...Object.keys(headers), ...Object.keys(headersFromEnv)].some(
-            (name) => name.toLowerCase() === "authorization",
-          )
-        )
+        if (hasAuthorization)
           throw new Error(`${path}.bearer_token_from_env conflicts with an Authorization header`);
+      }
+      let oauth: { readonly clientId: string } | undefined;
+      if (server.oauth !== undefined) {
+        const settings = table(server.oauth, `${path}.oauth`);
+        keys(settings, ["client_id"], [], `${path}.oauth`);
+        const clientId = settings.client_id;
+        if (
+          typeof clientId !== "string" ||
+          clientId.length === 0 ||
+          Buffer.byteLength(clientId) > 512 ||
+          /[\p{White_Space}\p{Cc}\p{Cs}]/u.test(clientId)
+        )
+          throw new Error(
+            `${path}.oauth.client_id must be a nonempty literal of at most 512 bytes without whitespace or control characters`,
+          );
+        if (bearerTokenFromEnv !== undefined || hasAuthorization)
+          throw new Error(
+            `${path}.oauth conflicts with bearer_token_from_env or an Authorization header`,
+          );
+        oauth = Object.freeze({ clientId });
       }
       result[id] = Object.freeze({
         ...common,
@@ -225,6 +244,7 @@ export function parseMcpConfig(value: unknown, codemode: CodeModeConfig | undefi
         headers,
         headersFromEnv,
         ...(bearerTokenFromEnv === undefined ? {} : { bearerTokenFromEnv }),
+        ...(oauth === undefined ? {} : { oauth }),
       });
     } else {
       if (!isNormalizedAbsoluteFilePath(server.command))

@@ -192,10 +192,23 @@ policy and membership changes require a process restart. Menu changes revoke aff
 Code-mode availability is an administrator ceiling, not forced activation. Catalog
 metadata never grants authority. Original server/tool identities bind permission
 and grants; refreshed definitions invalidate stale approvals. HTTP redirects are
-rejected, credentials are explicitly projected, and tool requests are never
-transparently replayed. MCP server-side cancellation is best effort. Stdio
+rejected and credentials are explicitly projected. A managed OAuth server may
+receive one identical retry after an explicit HTTP 401 and refresh of the same
+grant, while the original approval, audit intent, and deadline are current.
+Session expiry withdraws the catalog and fails the attempt. An OAuth connection
+can reconnect in the background before the next invocation. MCP server-side
+cancellation is best effort. Stdio
 shutdown reaps owned process groups; trusted servers that deliberately daemonize
 remain outside the containment guarantee.
+
+MCP OAuth uses Pi's browser flow and local `mcp-auth.json` credential store.
+Sign-in and sign-out are user actions without audit records. A same-user tool
+with host file access can read the store. Bubblewrap `hidden_paths` or Seatbelt
+`denied_paths` can protect an existing credential path from confined tools.
+Direct execution has the user's host access, including the ability to invoke
+`pi-sandbox mcp login <id>` and `pi-sandbox mcp logout <id>` for an admitted
+server under that user.
+Logout removes the local grant.
 
 Account macros in configured paths and environment values use the invoking
 effective OS identity, not ambient environment variables. MCP URLs remain
@@ -279,7 +292,7 @@ or common audit choices. Mode names/descriptions are display metadata, not
 security assertions. An allowed mode may relax common invocation defaults, and
 ordinary account overrides apply afterward, so the final policy controls access.
 
-Main schema 17 validates every authored entry and every composed mode, even
+Main schema 18 validates every authored entry and every composed mode, even
 disallowed definitions, within a bounded 1 MiB source. Current-platform guards
 run before account resolution and during installation/backend validation, then again
 after account overrides. Actual account/path/CWD/executor checks apply to the
@@ -453,7 +466,7 @@ in Bubblewrap; Seatbelt uses writable real host scratch directories.
 ## Audit correlation
 
 The application and service use strict service protocol version 1; the service
-emits audit record schema 7 and accepts policy schema 17. Records include explicit
+emits audit record schema 7 and accepts policy schema 18. Records include explicit
 Unix/HTTPS identity provenance, service epoch and local/service policy origin. MCP records carry the configured server ID,
 original tool name, and `http` or `stdio` transport. Nested audited calls carry
 `parent_invocation_id` from trusted execution context, never from script arguments.

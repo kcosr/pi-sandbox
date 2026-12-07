@@ -616,8 +616,8 @@ function parseCompleteConfig(
   }
 
   const configVersion = own(parsed, "config_version");
-  if (configVersion !== 17) {
-    issues.push("config.config_version must be the integer 17");
+  if (configVersion !== 18) {
+    issues.push("config.config_version must be the integer 18");
   }
 
   let codemode;
@@ -728,7 +728,7 @@ function parseCompleteConfig(
   }
 
   return Object.freeze({
-    configVersion: 17,
+    configVersion: 18,
     ...(guidanceValue === undefined ? {} : { extensionGuidance: Object.freeze(extensionGuidance) }),
     codemode,
     mcp,
@@ -837,8 +837,8 @@ export function parseSourcePolicy(
     issues,
     ["exports", "skills", "subagents", "extension_guidance"],
   );
-  if (own(parsed, "config_version") !== 17) {
-    issues.push("config.config_version must be the integer 17");
+  if (own(parsed, "config_version") !== 18) {
+    issues.push("config.config_version must be the integer 18");
     throw new ConfigError(source, issues);
   }
   const workspace = own(parsed, "workspace");

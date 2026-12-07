@@ -35,7 +35,7 @@ cloud credential chains, image generation and classifier APIs are not admitted.
 A model served through an allowed compatible endpoint uses that configured
 protocol regardless of the model's underlying vendor.
 
-When upgrading to policy schema 17, remove `[model_auth]` and any model `oauth`
+When upgrading to policy schema 18, remove `[model_auth]` and any model `oauth`
 configuration. Replace native integrations with explicitly configured compatible
 endpoints where available. Existing compatible catalogs retain their credentials
 in the administrative source; no personal `auth.json` migration is performed.

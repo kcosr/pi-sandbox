@@ -80,6 +80,31 @@ describe("managed user-state directory", () => {
     expect(parseSandboxArguments(["--agent-dir", "~"], managed).agentDir).toBe(homedir());
   });
 
+  it("admits only managed MCP credential commands and applies the ordinary root guard", () => {
+    const login = parseSandboxArguments(
+      ["--config", "policy.toml", "--agent-dir", "state", "mcp", "login", "broker"],
+      configurable,
+      "/srv/work",
+    );
+    expect(login).toMatchObject({
+      configPath: "/srv/work/policy.toml",
+      agentDir: "/srv/work/state",
+      mcpCommand: { action: "login", id: "broker" },
+    });
+    expect(() => assertRuntimeUser(login.piArgs, 0)).toThrow("refusing to run as root");
+    expect(parseSandboxArguments(["mcp", "logout", "broker"], managed).mcpCommand).toEqual({
+      action: "logout",
+      id: "broker",
+    });
+    for (const args of [
+      ["mcp", "login", "broker", "--local"],
+      ["mcp", "login", "broker", "--timeout", "5"],
+      ["mcp", "login", "https://external.example/mcp"],
+      ["mcp", "remove", "broker"],
+    ])
+      expect(() => parseSandboxArguments(args, managed)).toThrow("does not permit");
+  });
+
   it.each([
     ["--agent-dir", "state", "--config", "/tmp/config.toml"],
     ["--agent-dir", "state", "--workspace-mode", "host"],

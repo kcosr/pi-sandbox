@@ -93,9 +93,9 @@ selection control activation, including automatic activation from MCP exposure.
 MCP servers use Pi's existing Streamable HTTP and stdio transports on the host.
 Admitted servers may negotiate the stateless MCP revision `2026-07-28`; setup,
 including a fallback and one stdio restart, shares a 30-second deadline. Managed
-clients never automatically resend a tool call to complete header, input or
-extension-result negotiation. Such a response withdraws the catalog and fails
-the attempt; a later explicit invocation can reconnect under fresh authorization.
+clients require a fresh invocation for header, input, or extension-result
+negotiation. A standards-compliant OAuth 401 can receive one retry after
+refreshing the same grant within the original approval and audit intent.
 Managed clients refresh the catalog after the first subscription acknowledgment to
 cover changes during setup. Malformed stateless tool responses, subscription
 failure and termination also withdraw the catalog.
@@ -106,10 +106,11 @@ policy layer. Resolve each layer’s first rule/default, join complete pairs wit
 least restrictive wins, and overlay the global invocation policy. Global audit
 remains unchanged; a policy-only layer never implies enabled. The application rejects
 unknown matching server IDs and rechecks the code-mode exposure dependency.
-The stock MCP menu can change enabled/exposure
-preferences for admitted servers, persisted in the user's `mcp.json`; arbitrary
-user/project server definitions, extension-registered servers, OAuth, resources
-and prompts are disabled. HTTP
+The stock MCP menu changes enabled/exposure preferences for admitted servers and
+signs in and out of administrator-selected OAuth servers. User `mcp.json`
+holds presentation preferences. Pi stores grants in `mcp-auth.json`.
+Managed `mcp login` and `mcp logout` resolve effective policy and exit before
+operational startup. HTTP
 headers and stdio environment values are explicit projections of a startup
 snapshot; stdio does not inherit the complete host environment. Account macros
 can personalize configured paths and environment values. MCP URLs remain literal.
@@ -319,7 +320,7 @@ compiles `allow_config_override = true`. Neither profile can switch sources at
 runtime. Missing or invalid inputs fail without a cache or fallback.
 
 Both sources normalize to authored policy, joined account overrides, resolved
-scoped environment and a parsed model object. Main schema 17 separates common
+scoped environment and a parsed model object. Main schema 18 separates common
 defaults and mode overlays from complete runtime policy. The client validates
 all authored entries and every composed mode, including disallowed definitions,
 before selecting one. Common settings need not be launchable alone. Current

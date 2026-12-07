@@ -30,7 +30,7 @@ function runtime(
   };
   return {
     config: {
-      configVersion: 17,
+      configVersion: 18,
       skills: { directories: [] },
       exports: { enabled: false },
       codemode: { enabled: false, timeoutMs: 300000 },

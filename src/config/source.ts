@@ -95,7 +95,7 @@ export async function inspectAdministrativePolicy(
   if (options.configPath !== undefined)
     throw new Error("Service builds do not permit local configuration");
   const result = await serviceFor(options).request("policy_inspect", {
-    policy_schema: 17,
+    policy_schema: 18,
     model_schema: "pi-1.8.0",
     client: options.client,
   });
@@ -131,7 +131,7 @@ export async function loadAdministrativeSnapshot(
   if (options.configPath !== undefined)
     throw new Error("Service builds do not permit local configuration");
   const result = await serviceFor(options).request("bootstrap", {
-    policy_schema: 17,
+    policy_schema: 18,
     model_schema: "pi-1.8.0",
     client: options.client,
   });

@@ -11,6 +11,7 @@ import { mcpSubject, matchesMcpPattern } from "./policy.js";
 import { parseMcpConfig } from "../config/mcp.js";
 import { resolveMcpServers } from "./resolve.js";
 import { ToolAuditor } from "../audit/tools.js";
+import type { AuditEvent } from "../audit/client.js";
 
 const allow = { mode: "allow", sessionGrant: "never", audit: false } as const;
 const config: McpServerConfig = {
@@ -60,6 +61,7 @@ function setup(
   const connection = {
     state: "connected",
     getClient: vi.fn(() => Promise.resolve({})),
+    prepareOAuth: vi.fn(() => Promise.resolve()),
     close: vi.fn(() => Promise.resolve()),
   };
   const runtime = new ManagedMcpRuntime({
@@ -700,6 +702,7 @@ describe("MCP presentation preferences", () => {
       const connection = {
         state: "connected",
         getClient: vi.fn(() => Promise.resolve({})),
+        prepareOAuth: vi.fn(() => Promise.resolve()),
         close: vi.fn(() => Promise.resolve()),
       };
       expect(() => runtime.adaptTools("docs", [item()], connection)).toThrow("unavailable");
@@ -806,6 +809,106 @@ describe("MCP wildcard matching", () => {
 });
 
 describe("MCP dispatch lifecycle", () => {
+  it("prepares the OAuth session before approval and rejects a withdrawn admission", async () => {
+    const { runtime, connection } = setup({
+      oauth: { clientId: "managed" },
+      defaultPolicy: { ...allow, mode: "ask" },
+    });
+    const source = item();
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const select = vi.fn(() => {
+      expect(connection.prepareOAuth).toHaveBeenCalledOnce();
+      return Promise.resolve("Allow once");
+    });
+    await expect(invoke(tool!, "first", select)).resolves.toEqual(result);
+
+    connection.prepareOAuth.mockImplementationOnce(() => {
+      runtime.serverChanged("docs", { ...connection, state: "disconnected" });
+      return Promise.resolve();
+    });
+    await expect(invoke(tool!, "stale", select)).rejects.toThrow("make a fresh call");
+    expect(select).toHaveBeenCalledOnce();
+    expect(source.execute).toHaveBeenCalledOnce();
+  });
+
+  it("reports preparation failures without asking for approval", async () => {
+    const { runtime, connection } = setup({
+      oauth: { clientId: "managed" },
+      defaultPolicy: { ...allow, mode: "ask" },
+    });
+    const source = item();
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const select = vi.fn(() => Promise.resolve("Allow once"));
+    connection.prepareOAuth.mockRejectedValueOnce(new Error("private endpoint"));
+    await expect(invoke(tool!, "query", select)).rejects.toThrow(/^MCP server unavailable$/);
+    expect(select).not.toHaveBeenCalled();
+    expect(source.execute).not.toHaveBeenCalled();
+  });
+
+  it("lets a cancelled call leave while its OAuth preparation settles", async () => {
+    const { runtime, connection } = setup({ oauth: { clientId: "managed" } });
+    const source = item();
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const controller = new AbortController();
+    let finish!: () => void;
+    const preparing = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    connection.prepareOAuth.mockReturnValueOnce(preparing);
+    const call = invoke(tool!, "query", undefined, controller.signal);
+    try {
+      expect(connection.prepareOAuth).toHaveBeenCalledOnce();
+      controller.abort();
+      await expect(call).rejects.toThrow("cancelled");
+      expect(source.execute).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+  });
+
+  it("skips proactive OAuth preparation while another tool call is active", async () => {
+    const { runtime, connection } = setup({ oauth: { clientId: "managed" }, timeoutMs: 5000 });
+    const source = item();
+    let finish!: () => void;
+    source.execute.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(result);
+        }),
+    );
+    const [tool] = runtime.adaptTools("docs", [source], connection);
+    const first = invoke(tool!, "first");
+    try {
+      await vi.waitFor(() => expect(source.execute).toHaveBeenCalledOnce());
+      await expect(invoke(tool!, "peer")).resolves.toEqual(result);
+      expect(connection.prepareOAuth).toHaveBeenCalledOnce();
+    } finally {
+      finish?.();
+      await first;
+    }
+  });
+
+  it("waits for OAuth connection cleanup on shutdown", async () => {
+    const { runtime, connection } = setup({ oauth: { clientId: "managed" } });
+    let completeCleanup!: () => void;
+    const cleanup = new Promise<void>((resolve) => {
+      completeCleanup = resolve;
+    });
+    connection.close.mockReturnValueOnce(cleanup);
+    let closed = false;
+    const closing = runtime.close().then(() => {
+      closed = true;
+    });
+    try {
+      expect(connection.close).toHaveBeenCalledOnce();
+      await Promise.resolve();
+      expect(closed).toBe(false);
+    } finally {
+      completeCleanup();
+      await closing;
+    }
+  });
+
   it("accepts shutdown withdrawal while rejecting late nonempty publication", async () => {
     const { runtime, connection } = setup();
     runtime.adaptTools("docs", [item()], connection);
@@ -867,6 +970,123 @@ describe("MCP dispatch lifecycle", () => {
 });
 
 describe("HTTP dispatch and protocol cleanup", () => {
+  it("sends a refreshed OAuth request under one approval and audit intent", async () => {
+    const submit = vi.fn<(event: AuditEvent) => Promise<void>>(() => Promise.resolve());
+    const auditor = new ToolAuditor(createTestAuditClient(submit), "/work", "/home/test");
+    const { runtime, connection } = setup(
+      {
+        oauth: { clientId: "sandbox" },
+        timeoutMs: 2_000,
+        defaultPolicy: { mode: "ask", sessionGrant: "never", audit: true },
+      },
+      undefined,
+      undefined,
+      false,
+      auditor,
+    );
+    let token = "previous";
+    const refresh = vi.fn(() => {
+      token = "refreshed";
+      return Promise.resolve();
+    });
+    const auth = { token: () => Promise.resolve(token), onUnauthorized: refresh };
+    const transport = factoryOptions(runtime).createTransport({ name: "docs" }, "/work", auth);
+    const sent: Array<{ body: unknown; authorization: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>((_url, init) => {
+        sent.push({
+          body: init?.body,
+          authorization: new Headers(init?.headers).get("authorization"),
+        });
+        return Promise.resolve(
+          sent.length === 1
+            ? new Response(null, {
+                status: 401,
+                headers: { "WWW-Authenticate": 'Bearer realm="broker"' },
+              })
+            : Response.json({ jsonrpc: "2.0", id: 1, result }),
+        );
+      }),
+    );
+    try {
+      await transport.start();
+      const source = item(
+        "search",
+        vi.fn<ToolDefinition["execute"]>(async (_id, params, signal) => {
+          await transport.send(
+            { jsonrpc: "2.0", id: 1, method: "tools/call", params },
+            signal === undefined ? undefined : { signal },
+          );
+          return result;
+        }),
+      );
+      const [tool] = runtime.adaptTools("docs", [source], connection);
+      const select = vi.fn(() => Promise.resolve("Allow once"));
+      await expect(invoke(tool!, "approved", select)).resolves.toEqual(result);
+      expect(select).toHaveBeenCalledOnce();
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(sent.map(({ authorization }) => authorization)).toEqual([
+        "Bearer previous",
+        "Bearer refreshed",
+      ]);
+      expect(sent[1]!.body).toBe(sent[0]!.body);
+      expect(
+        submit.mock.calls.flat().filter((event) => event.event === "tool_execution_intent"),
+      ).toHaveLength(1);
+    } finally {
+      await runtime.close();
+      await auditor.end();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("never retries a tool call after HTTP 403 even with multiple auth challenges", async () => {
+    const { runtime, connection } = setup({
+      oauth: { clientId: "sandbox" },
+      timeoutMs: 2_000,
+    });
+    const onUnauthorized = vi.fn(() => Promise.resolve());
+    const auth = { token: () => Promise.resolve("previous"), onUnauthorized };
+    const transport = factoryOptions(runtime).createTransport({ name: "docs" }, "/work", auth);
+    const sent: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>((_url, init) => {
+        sent.push(init?.body);
+        return Promise.resolve(
+          new Response(null, {
+            status: 403,
+            headers: {
+              "WWW-Authenticate":
+                'Basic realm="proxy", Bearer error="insufficient_scope", scope="broker"',
+            },
+          }),
+        );
+      }),
+    );
+    try {
+      await transport.start();
+      const source = item(
+        "search",
+        vi.fn<ToolDefinition["execute"]>(async (_id, params, signal) => {
+          await transport.send(
+            { jsonrpc: "2.0", id: 1, method: "tools/call", params },
+            signal === undefined ? undefined : { signal },
+          );
+          return result;
+        }),
+      );
+      const [tool] = runtime.adaptTools("docs", [source], connection);
+      await expect(invoke(tool!)).rejects.toMatchObject({ code: "error" });
+      expect(onUnauthorized).toHaveBeenCalledOnce();
+      expect(sent).toHaveLength(1);
+    } finally {
+      await runtime.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("preserves the MCP request signal so cancelled sends never reach the HTTP endpoint", async () => {
     const { runtime } = setup();
     const transport = factoryOptions(runtime).createTransport({ name: "docs" });

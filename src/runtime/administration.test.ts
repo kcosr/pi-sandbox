@@ -432,7 +432,7 @@ describe("shared administrative source pipeline", () => {
     await rm(fixture.models);
     await expect(
       validateAdministrativeConfiguration({ configuration: fixture.configuration, root: staging }),
-    ).resolves.toMatchObject({ configVersion: 17 });
+    ).resolves.toMatchObject({ configVersion: 18 });
     await expect(
       resolveEffectiveAdministrativeConfiguration({ configuration: fixture.configuration }),
     ).rejects.toThrow();

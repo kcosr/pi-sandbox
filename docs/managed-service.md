@@ -1,9 +1,9 @@
 # Managed configuration and audit service
 
 Pi `1.8.0` clients require model-schema marker `pi-1.8.0` for bootstrap and policy
-inspection. Upgrade service-configured clients and the service together; old
-markers are rejected. Policy schema is now 17; rule version 12, service API 1
-and audit-record schema 7 are unchanged. Remove `model_auth` from policy and use
+inspection. Upgrade service-configured clients and the service together. They
+require policy schema 18, rule version 12, service API 1, and audit-record
+schema 7. Remove `model_auth` from policy and use
 only [explicit compatible model connections](models.md#supported-model-connections).
 The service no longer supplies an opt-in for personal model credentials.
 

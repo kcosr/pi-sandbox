@@ -5,9 +5,11 @@ import type {
   ExtensionFactory,
   main,
   ModelRuntime,
+  runManagedMcpOAuthCommand,
 } from "@earendil-works/pi-coding-agent";
 import type { ManagedCodemodeOptions } from "../../src/codemode/index.js";
-import type { ManagedMcpFactory, ManagedMcpOptions } from "../../src/mcp/runtime.js";
+import type { ManagedMcpFactory, ManagedMcpOptions, McpConnection } from "../../src/mcp/runtime.js";
+import type { ManagedMcpOAuthCommand } from "../../src/mcp/cli.js";
 import type { ManagedMain, ManagedMainOptions } from "../../src/runtime/main.js";
 import type {
   ManagedModelRuntimeFactory,
@@ -63,6 +65,13 @@ export type ManagedPiContract = [
   Assert<Assignable<typeof createMcpExtension, ManagedMcpFactory>>,
   Assert<Assignable<ManagedMcpOptions, PiMcp>>,
   Assert<KeysKnown<ManagedMcpOptions, PiMcp>>,
+  Assert<Assignable<typeof runManagedMcpOAuthCommand, ManagedMcpOAuthCommand>>,
+  Assert<
+    KeysKnown<
+      ReturnType<ManagedMcpOptions["managedOAuth"]>,
+      ReturnType<NonNullable<PiMcp["managedOAuth"]>>
+    >
+  >,
   Assert<KeysKnown<ManagedMcpOptions["management"], PiManagement>>,
   Assert<
     KeysKnown<
@@ -75,4 +84,5 @@ export type ManagedPiContract = [
   Assert<Assignable<Parameters<PiCatalogAdapter>, Parameters<ManagedMcpOptions["adaptTools"]>>>,
   Assert<Assignable<ReturnType<ManagedMcpOptions["adaptTools"]>, ReturnType<PiCatalogAdapter>>>,
   Assert<Assignable<Parameters<PiServerObserver>, Parameters<ManagedMcpOptions["onServerState"]>>>,
+  Assert<Assignable<Parameters<PiServerObserver>[1], McpConnection>>,
 ];

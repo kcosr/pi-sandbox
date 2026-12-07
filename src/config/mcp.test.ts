@@ -30,15 +30,19 @@ const parse = (server: Record<string, unknown>) =>
   parseMcpConfig({ servers: { docs: server } }, code).servers.docs!;
 
 describe("MCP administrative configuration", () => {
-  it("requires new top-level sections and schema 17, with packaged features disabled", () => {
+  it("requires new top-level sections and schema 18, with packaged features disabled", () => {
     const fixture = readFileSync("config/default/config.toml", "utf8");
     const catalog = createManagedExtensionCatalog([]);
     const config = parseConfig(fixture, "fixture", catalog);
     expect(config.codemode).toEqual({ enabled: false, timeoutMs: 300000 });
     expect(config.mcp.servers).toEqual({});
     expect(() =>
-      parseConfig(fixture.replace("config_version = 17", "config_version = 9"), "fixture", catalog),
-    ).toThrow("integer 17");
+      parseConfig(
+        fixture.replace("config_version = 18", "config_version = 17"),
+        "fixture",
+        catalog,
+      ),
+    ).toThrow("integer 18");
     expect(() =>
       parseConfig(fixture.replace("[mcp.servers]", "[mcp]"), "fixture", catalog),
     ).toThrow("servers is required");
@@ -97,6 +101,31 @@ describe("MCP administrative configuration", () => {
       headers: { "X-Account": "shared" },
       headersFromEnv: { "X-Api-Key": "API_KEY" },
     });
+  });
+  it("admits only the literal public OAuth client ID on an HTTP server", () => {
+    const clientId = "https://client.example/oauth/client.json?literal=${APP_ID}";
+    expect(
+      parse({ ...http, oauth: { client_id: clientId }, headers: { "X-API-Key": "routing" } }),
+    ).toMatchObject({ oauth: { clientId }, headers: { "X-API-Key": "routing" } });
+    for (const oauth of [
+      true,
+      {},
+      { client_id: "" },
+      { client_id: "space here" },
+      { client_id: "id\u007f" },
+      { client_id: "é".repeat(257) },
+      { client_id: "public", scope: "extra" },
+    ])
+      expect(() => parse({ ...http, oauth })).toThrow();
+    expect(() => parse({ ...stdio, oauth: { client_id: "public" } })).toThrow();
+    for (const conflict of [
+      { bearer_token_from_env: "TOKEN" },
+      { headers: { aUtHoRiZaTiOn: "Bearer token" } },
+      { headers_from_env: { aUtHoRiZaTiOn: "TOKEN" } },
+    ])
+      expect(() =>
+        parse({ ...http, enabled: false, oauth: { client_id: "public" }, ...conflict }),
+      ).toThrow("oauth conflicts");
   });
   it.each(["headers", "headers_from_env"])(
     "rejects conflicting Authorization in %s even for disabled servers",

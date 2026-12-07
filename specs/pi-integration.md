@@ -92,7 +92,7 @@ local descriptor with a true override flag admits a leading `--config FILE` or
 and never fall back after an invalid selection. No runtime source switch exists.
 
 A service bootstrap returns authored policy, joined overrides, resolved scoped
-environment and a parsed models object. Local loading reads schema-17 TOML and its
+environment and a parsed models object. Local loading reads schema-18 TOML and its
 absolute `models_file` as the invoking user, resolves effective main references,
 and supplies an empty override. Shared validators select one complete workspace
 mode, apply account policy once, expand account values and build one immutable
@@ -118,7 +118,7 @@ semantics, without ambient repair. Validate provider headers in `checkAuth` and
 model/override headers in all typed availability views. Resolved bytes are opaque.
 Unauthenticated compatible endpoints may use an explicitly configured dummy key.
 
-Main schema 17 removes `model_auth`. No managed model operation reads or writes
+Main schema 18 rejects `model_auth`. No managed model operation reads or writes
 personal `auth.json`; native model login/logout and authored OAuth are rejected.
 The credential store is empty and immutable. Native credential inspection uses the
 same administrative factory and cannot select a personal identity. Native auth
@@ -131,7 +131,7 @@ for the maintained operational contract.
 
 ## Workspace mode resolution
 
-Managed main schema 17 requires workspace definitions, a nonempty allowed list
+Managed main schema 18 requires workspace definitions, a nonempty allowed list
 and an allowed default. Every operational launch selects one defined mode.
 Preserve the prefix `[--config FILE] [--workspace-mode NAME] [Pi arguments...]`;
 accept the selector's equals form, reject duplicates/misplacement and consume it
@@ -549,7 +549,7 @@ write/edit coordination across complete mutations and bounded transport frames,
 arguments, input and output. Backpressure must not eagerly encode arbitrarily many
 requests, and whole-frame control priority must keep cancellation/close responsive.
 
-Managed schema 17 rejects `process_lifetime`; standalone schema 6 removes
+Managed schema 18 rejects `process_lifetime`; standalone schema 6 removes
 `processLifetime`. One lifecycle permits background descendants to survive normal
 completion and logical session changes. Per-request cancellation, timeout,
 overflow, callback/spawn failure affect only that request; nonzero exit is normal.
@@ -608,7 +608,7 @@ bind would mask private `/tmp`. Existing root and private-system-path overlap
 rejections remain enforced. The setting applies to built-ins and user shell;
 managed host tools retain their declared host authority.
 
-Managed schema 17 requires `[filesystem].denied_paths`, empty for
+Managed schema 18 requires `[filesystem].denied_paths`, empty for
 Bubblewrap/direct. macOS Seatbelt rejects hidden paths
 and local networking, and accepts canonical existing file/directory denials, skipping missing targets at startup.
 Symlink components, non-directory ancestors, special files and permission errors
@@ -653,10 +653,14 @@ a synchronous whole-catalog adapter with original server/tool provenance, and
 connection-state callbacks. It adapts every complete catalog before publishing
 any definitions, and withdraws definitions before reconnect or shutdown. Pi
 Sandbox validates the catalog and installs its wrappers before publication.
-Managed connections prepare discovery before approval and never silently
-reconnect or replay `tools/call` after approval, including HTTP session-expired
-responses. Disconnected servers may reconnect on a subsequent prompt. A catalog
-refresh failure withdraws the server instead of preserving an unverified catalog.
+Managed connections prepare discovery before approval. For an opted-in HTTP
+OAuth server, Pi can refresh the same grant after HTTP 401 and retry the
+identical request once under the original approval, audit intent, and deadline.
+An expired session fails the attempt and withdraws the catalog. An OAuth
+connection can make one bounded background reconnect after HTTP 404. Proactive
+refresh prepares a new connection and catalog before approval when the access
+token changes, including for servers that bind session IDs to tokens. A catalog
+refresh failure withdraws the server.
 
 Preserve Pi 1.8.0's tool `reachesTools` and namespace aliases through managed
 wrappers so readiness and deferred discovery still precede authorization.
@@ -675,14 +679,21 @@ application: import TypeBox types from its declared dependency.
 A restricted management option reuses the stock MCP menu for admitted servers.
 An awaited callback validates and saves enabled/exposure preferences before runtime
 changes; failures and late callbacks cannot mutate a replacement session. It offers
-only approved exposure choices and omits connection details, raw errors, project
-overrides, and authentication actions. The managed adapter persists only presentation
+approved exposure choices and OAuth actions for main-policy opted-in HTTP servers,
+with sanitized status. The managed adapter persists only presentation
 preferences from user `mcp.json`; unknown servers and connection fields are inert.
 
-Explicit options disable extension-registered servers,
-automatic OAuth and provider authentication, raw server logs, resources and
-resource templates, roots, and other non-tool protocol capabilities. HTTP query
-parameters survive every POST, GET, and DELETE. JSON/error bodies are bounded as
+Explicit options disable extension-registered servers, model provider
+authentication, raw server logs, resources and resource templates, roots, and
+other non-tool protocol capabilities. MCP OAuth uses Pi's public client
+authorization-code flow, `mcp-auth.json` store, and managed network controls.
+Require same-origin protected resource metadata challenges, HTTPS OAuth URLs,
+and bounded responses. HTTP to literal loopback endpoints is available for an
+HTTP loopback MCP server. Reject redirects. Both the restricted menu and
+managed login/logout CLI use the same configured client ID and grant.
+The grant's refresh lock serializes local credential removal, browser state
+updates, and token exchanges. Shutdown waits for a refresh to save rotated tokens.
+HTTP query parameters survive every POST, GET, and DELETE. JSON/error bodies are bounded as
 they are consumed, matching SSE message bounds. Managed setup/catalog refresh
 have an absolute 30-second deadline; lists have at most 64 pages, 1024 tools, and
 8 MiB. Progress does not extend invocation deadlines. Stdio process-group

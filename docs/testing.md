@@ -315,7 +315,7 @@ Linux tests do not qualify those platforms.
 
 ### Workspace modes
 
-Configuration tests qualify schema 17 with partial common values, complete
+Configuration tests qualify schema 18 with partial common values, complete
 invocation replacement, optional bounded descriptions, own-property mode lookup,
 all-mode validation and exhaustive common audit coverage. Invalid unused entries
 and disallowed modes must fail. Verify command-set ID consistency across every
@@ -604,6 +604,17 @@ and an invalid compiled default, proving the chosen TOML and model path appear
 in diagnostics. Managed builds must reject `--config` before reading policy.
 Both build modes should be exercised when changing configuration selection. A local source archive may replace the download so the entire
 release test remains offline.
+
+Managed MCP OAuth verification covers three layers.
+
+- `src/mcp/{cli,oauth,runtime}.test.ts` covers server admission, endpoint and
+  response limits, approval ordering and cancellation, and one audit intent for
+  a 401 refresh retry.
+- Pi's `agent-session-mcp-oauth`, `mcp-oauth-refresh`, and `mcp-oauth-store`
+  suites use a loopback OAuth server for `/mcp` sign-in and sign-out, token-bound
+  session expiry, and credential locking and shutdown.
+- `scripts/test/mcp-oauth-smoke.mjs` uses a loopback Broker-style fixture to
+  verify login and logout through the compiled managed CLI.
 
 ## Local release verification
 
