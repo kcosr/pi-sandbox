@@ -6,6 +6,7 @@
 
 - Advance main policy and service bootstrap to schema 18. Set
   `config_version = 18` and upgrade service clients and daemon together.
+  ([#66](https://github.com/kcosr/pi-sandbox/pull/66))
 - Upgrade pinned Pi and reusable extension targets to 1.8.0. Rebuild and upgrade
   service-configured clients and their configuration/audit service together:
   bootstrap and policy inspection now require model schema `pi-1.8.0`.
@@ -21,6 +22,7 @@
 
 - Support Pi OAuth for administrator-selected HTTP MCP servers, with `/mcp`
   sign-in and sign-out and managed `mcp login` and `mcp logout` commands.
+  ([#66](https://github.com/kcosr/pi-sandbox/pull/66))
 - Build a native macOS Installer package for service distributions, with a
   self-contained app bundle, Finder launch through the default `.command`
   handler, a CLI symlink, and an optional disk image.
