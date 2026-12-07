@@ -14,6 +14,7 @@ import {
   ReleaseArgumentError,
 } from "../build-release.mjs";
 import { verifyRelease } from "../verify-release.mjs";
+import { validateWhatsNewFile } from "../build/whats-new.mjs";
 import { createReleaseVerification, runVerificationCommand } from "./release-verification.mjs";
 import {
   prepareHostIndependentSmokeConfig,
@@ -179,6 +180,35 @@ test("selects the native installer separately from the default archive", () => {
     assert.equal(parseReleaseArguments(["--dmg", "--macos-pkg"]).diskImage, true);
   } else {
     assert.throws(() => parseReleaseArguments(["--macos-pkg"]), /requires a macOS build host/u);
+  }
+});
+
+test("selects and validates the packaged What's New file", async () => {
+  assert.equal(parseReleaseArguments([]).whatsNew, join(repositoryRoot, "WHATS_NEW.md"));
+  assert.equal(
+    parseReleaseArguments(["--whats-new", "/tmp/company-whats-new.md"]).whatsNew,
+    "/tmp/company-whats-new.md",
+  );
+  assert.throws(() => parseReleaseArguments(["--whats-new"]), ReleaseArgumentError);
+
+  const temporary = await mkdtemp(join(tmpdir(), "pi-release-whats-new-"));
+  try {
+    const valid = join(temporary, "company-whats-new.md");
+    await writeFile(valid, "# What's New\n\n## 0.15.0 - 2026-12-06\n\n- Custom org note.\n");
+    assert.deepEqual(await validateWhatsNewFile(valid, "0.15.0"), ["0.15.0"]);
+
+    const stale = join(temporary, "stale.md");
+    await writeFile(stale, "# What's New\n\n## 0.14.0\n\n- Old.\n");
+    await assert.rejects(validateWhatsNewFile(stale, "0.15.0"), /missing a ## 0\.15\.0 section/u);
+
+    const fencedOnly = join(temporary, "fenced.md");
+    await writeFile(fencedOnly, "# What's New\n\n```md\n## 0.15.0\n```\n");
+    await assert.rejects(
+      validateWhatsNewFile(fencedOnly, "0.15.0"),
+      /missing a ## 0\.15\.0 section/u,
+    );
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
   }
 });
 

@@ -23,6 +23,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parse as parseToml, stringify as stringifyToml } from "@iarna/toml";
 
 import { testManagedMcpCodemode } from "./mcp-codemode-smoke.mjs";
+import { validateWhatsNewFile } from "../build/whats-new.mjs";
 import { testManagedMcpOAuthCli } from "./mcp-oauth-smoke.mjs";
 import { testLocalProcessLifetime } from "./local-processes-smoke.mjs";
 import { testSharedSkills } from "./skills-smoke.mjs";
@@ -80,6 +81,13 @@ try {
   const releaseManifest = JSON.parse(
     await readFile(join(runtimeDirectory, "release-manifest.json"), "utf8"),
   );
+  await validateWhatsNewFile(join(runtimeDirectory, "WHATS_NEW.md"), releaseManifest.version);
+  const upstreamChangelog = await readFile(join(runtimeDirectory, "CHANGELOG.md"), "utf8").catch(
+    () => undefined,
+  );
+  if (upstreamChangelog !== undefined) {
+    throw new Error("packaged payload must not retain upstream Pi CHANGELOG.md");
+  }
   const compiledLibexecDirectory = releaseManifest?.layout?.libexecDir;
   const compiledConfigDirectory = releaseManifest?.layout?.configuration?.configDir;
   if (

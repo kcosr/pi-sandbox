@@ -36,9 +36,13 @@ launching the application does not query Git. The combined value is a display id
 not the product's release number. Use the product version and tag for release
 ordering; SemVer build metadata does not affect precedence.
 
-Product version `0.15.0` uses Pi's internal version `1.8.0`, including its update and changelog
-comparisons. Ordinary Pi using the reusable extension keeps its own version
-display.
+Product version `0.15.0` keeps Pi's internal version `1.8.0` for upstream update
+comparisons. Managed interactive sessions display Pi Sandbox's own user-facing
+`WHATS_NEW.md` (packaged alongside the executable instead of upstream Pi's
+`CHANGELOG.md`) for startup "What's New" notices and `/changelog`, tracking the
+last seen product version in `<agent-dir>/pi-sandbox/changelog.json` without
+modifying Pi's `lastChangelogVersion` in `settings.json`. Ordinary Pi using the
+reusable extension keeps its own version display and changelog.
 
 ## Release procedure
 
@@ -50,7 +54,9 @@ omitting empty sections. Put required administrator actions first under
 1. Update the root package version and corresponding lockfile entries. Move
    the completed `CHANGELOG.md` entries from `Unreleased` into a dated section
    for that version, retaining PR links and noting configuration changes.
-   Leave an `Unreleased` section for subsequent work.
+   Leave an `Unreleased` section for subsequent work. Add a matching dated
+   user-facing section to `WHATS_NEW.md` for interactive "What's New" and
+   `/changelog` notes.
 2. Complete the applicable checks in [testing](testing.md). Record the exact
    source commit, extension versions, payload checksums and check outcomes. Review the change,
    and merge the release changes. Create the matching product tag on the final

@@ -37,7 +37,10 @@ a clean checkout at product tag `v0.15.0`. Untagged Git builds append
 application builds without Git metadata use `.dev.source`. The full release
 builder requires Git metadata for source provenance. Compute and embed Git
 identity at build time, never during operational startup. Preserve Pi's internal
-`VERSION` and all upstream update/changelog comparisons. Product package and
+`VERSION` and upstream update comparisons while allowing managed interactive
+sessions to supply Pi Sandbox's own `WHATS_NEW.md` changelog provider through
+`MainOptions.changelog` (tracked by product version under `<agent-dir>/pi-sandbox/changelog.json`
+without modifying Pi's `lastChangelogVersion`). Product package and
 release versions remain independent from upstream and extension package
 versions; see [versions and releases](../docs/releases.md).
 

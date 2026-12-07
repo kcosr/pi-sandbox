@@ -45,6 +45,8 @@ export type ManagedPiContract = [
   Assert<Assignable<typeof main, ManagedMain>>,
   Assert<Assignable<ManagedMainOptions, PiMain>>,
   Assert<KeysKnown<ManagedMainOptions, PiMain>>,
+  Assert<KeysKnown<ManagedMainOptions["changelog"], NonNullable<PiMain["changelog"]>>>,
+  Assert<Assignable<ManagedMainOptions["changelog"], NonNullable<PiMain["changelog"]>>>,
   Assert<Assignable<readonly string[], NonNullable<PiMain["defaultSkillPaths"]>>>,
   Assert<KeysKnown<ManagedMainOptions["extensionFactories"][number], PiInlineExtension>>,
   Assert<

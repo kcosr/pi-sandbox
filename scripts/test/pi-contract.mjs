@@ -122,6 +122,12 @@ try {
       removeMember("MainOptions", "includeBuiltinTools"),
     ],
     ["missing display version", "main.d.ts", removeMember("MainOptions", "displayVersion")],
+    ["missing managed changelog", "main.d.ts", removeMember("MainOptions", "changelog")],
+    [
+      "missing managed changelog startup hook",
+      "modes/interactive/interactive-mode.d.ts",
+      removeMember("ManagedChangelogProvider", "getStartupChangelog"),
+    ],
     [
       "missing default skill discovery roots",
       "main.d.ts",
