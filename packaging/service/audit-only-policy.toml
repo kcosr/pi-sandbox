@@ -1,4 +1,4 @@
-config_version = 17
+config_version = 18
 models_file = "/etc/pi-sandbox-service/main/audit-only-models.json"
 
 [codemode]

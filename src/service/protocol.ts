@@ -2,7 +2,7 @@ import type { AuditEvent } from "../audit/client.js";
 import { exactKeys, isRecord } from "./json.js";
 
 export const SERVICE_VERSION = 1;
-export const POLICY_SCHEMA = 17;
+export const POLICY_SCHEMA = 18;
 export const MODEL_SCHEMA = "pi-1.8.0";
 export type PolicyOrigin =
   { readonly source: "local" } | { readonly source: "service"; readonly revision: string };
@@ -37,7 +37,7 @@ export interface AuditAcknowledgment extends AuditHandle {
 }
 export interface OperationInputs {
   bootstrap: {
-    readonly policy_schema: 17;
+    readonly policy_schema: 18;
     readonly model_schema: "pi-1.8.0";
     readonly client: ClientMetadata;
   };

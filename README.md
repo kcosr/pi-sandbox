@@ -235,7 +235,7 @@ inherits main defaults. Service builds use one endpoint for configuration and
 audit; local builds can compile an optional endpoint for auditing alone.
 See [managed configuration and audit service](docs/managed-service.md).
 
-Policy configuration is strict: main schema 17 and service rule version 12.
+Policy configuration uses main schema 18 and service rule version 12.
 The service protocol is version 1 with audit records at schema 7.
 
 Every composed mode requires complete tool permissions; shared `audit.tools`

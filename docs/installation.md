@@ -13,10 +13,10 @@ process-only `--disable-extension ID` overrides. Administrators can append
 conditional tool guidance through `[extension_guidance]`; see
 [optional extension preferences](configuration.md#optional-extension-preferences).
 
-The managed service uses API 1, policy schema 17, rule version 12 and audit
+The managed service uses API 1, policy schema 18, rule version 12 and audit
 record schema 7. Clients select either service bootstrap or local files at build
 time; auditing uses the same service protocol in both profiles. When upgrading
-to this Pi 1.8.0 integration, migrate policy to schema 17 and review the
+to this Pi 1.8.0 integration, migrate policy to schema 18 and review the
 [supported model connections](models.md#supported-model-connections).
 
 ## Requirements
@@ -214,7 +214,7 @@ provenance. The existing `v0.14.0` tag retains its original Pi `1.5.0` pin.
 For the Pi `1.8.0` upgrade, rebuild and upgrade service-configured clients and
 their configuration/audit service together. Bootstrap and mode listing require
 the exact model-schema marker `pi-1.8.0`; older clients or services fail the
-compatibility check. Main policy changes to schema 17: remove `model_auth` and
+compatibility check. Main policy changes to schema 18: remove `model_auth` and
 use explicit OpenAI-compatible model definitions without native OAuth/provider
 integrations. Local configurations need the same policy/catalog migration.
 Service rules 12, service API 1 and audit record schema 7 are unchanged.
@@ -525,7 +525,7 @@ for a synthetic successful bootstrap envelope. It performs symbolic validation,
 not an operational policy-source override. Test bundles are private temporary
 fixtures. Production service validation does not export secrets to a bundle.
 
-Policy schema 17 retains workspace selection semantics and rejects `model_auth`;
+Policy schema 18 retains workspace selection semantics and rejects `model_auth`;
 all model credentials come from administrative inputs. Remove authored `identity` and `audit.facility`;
 facility belongs to the service listener. Service rules use version 12. Update
 rules and policy explicitly before activation; no compatibility parser or automatic
@@ -769,7 +769,7 @@ adapters and preserves administrator-selected permissions and audit controls.
 
 To preserve an existing schema-14 deployment's behavior:
 
-1. Set main schema 17. Move every named tool's inline audit Boolean to
+1. Set main schema 18. Move every named tool's inline audit Boolean to
    `audit.tools`, remove the old fields and leave MCP per-rule audit unchanged.
    Remove `model_auth` if present and use only explicit compatible model
    connections as described in [models](models.md#supported-model-connections).

@@ -38,7 +38,7 @@ function completeConfig(
       `[tools.${toolName}]\n${overrides[toolName] ?? 'mode = "allow"\nsession_grant = "never"'}`,
   );
   const audit = TOOL_NAMES.map((name) => `${name} = false`).join("\n");
-  return `config_version = 17\nmodels_file = "/etc/pi-sandbox/models.json"\n\n[codemode]\nenabled = false\n\n[mcp.servers]\n\n[exports]\nenabled = false\n\n[sessions]\nretention_days = 0\n\n[audit]\nenabled = false\n\n[audit.tools]\n${audit}\n\n[workspace]\ndefault = "host"\nallowed = ["host"]\n\n[workspace.modes.host]\n\n[filesystem]\ncwd_writable = true\nhidden_paths = []\ndenied_paths = []\n\n[execution]\nbackend = "bubblewrap"\n\n[network]\nmode = "none"\n\n[environment.pi]\n\n[environment.sandbox]\n\n[environment.extensions]\n\n[extensions]\n\n${sections.join("\n\n")}\n`;
+  return `config_version = 18\nmodels_file = "/etc/pi-sandbox/models.json"\n\n[codemode]\nenabled = false\n\n[mcp.servers]\n\n[exports]\nenabled = false\n\n[sessions]\nretention_days = 0\n\n[audit]\nenabled = false\n\n[audit.tools]\n${audit}\n\n[workspace]\ndefault = "host"\nallowed = ["host"]\n\n[workspace.modes.host]\n\n[filesystem]\ncwd_writable = true\nhidden_paths = []\ndenied_paths = []\n\n[execution]\nbackend = "bubblewrap"\n\n[network]\nmode = "none"\n\n[environment.pi]\n\n[environment.sandbox]\n\n[environment.extensions]\n\n[extensions]\n\n${sections.join("\n\n")}\n`;
 }
 
 function parseConfig(
@@ -186,7 +186,7 @@ describe("parseConfig", () => {
       source.replace("[exports]\nenabled = false\n\n", ""),
       source.replace("[exports]\nenabled = false", "[exports]\nenabled = 1"),
       source.replace("[exports]\nenabled = false", "[exports]\nenabled = false\npath = '/'"),
-      source.replace("config_version = 17", "config_version = 13"),
+      source.replace("config_version = 18", "config_version = 13"),
     ])
       expect(() => parseConfig(invalid)).toThrow();
   });
@@ -276,7 +276,7 @@ operands = { min = 0, max = 0 }
         "denied_paths = []",
         `denied_paths = ${JSON.stringify(Array.from({ length: 64 }, (_, i) => `/private/${i}`))}`,
       ),
-      seatbelt.replace("config_version = 17", "config_version = 11"),
+      seatbelt.replace("config_version = 18", "config_version = 11"),
       completeConfig().replace("denied_paths = []", 'denied_paths = ["/Users/private"]'),
     ])
       expect(() => parseConfig(source)).toThrow();
@@ -295,7 +295,7 @@ operands = { min = 0, max = 0 }
     );
 
     expect(config).toEqual({
-      configVersion: 17,
+      configVersion: 18,
       skills: { directories: [] },
       exports: { enabled: false },
       codemode: { enabled: false, timeoutMs: 300000 },
@@ -438,8 +438,8 @@ operands = { min = 0, max = 0 }
           .replace('mode = "none"', 'mode = "host"'),
       ),
     ).toThrow("config.filesystem.hidden_paths must be empty");
-    expect(() => parseConfig(source.replace("config_version = 17", "config_version = 8"))).toThrow(
-      "integer 17",
+    expect(() => parseConfig(source.replace("config_version = 18", "config_version = 8"))).toThrow(
+      "integer 18",
     );
   });
 
@@ -504,11 +504,11 @@ operands = { min = 0, max = 0 }
 
   it("rejects unsupported config versions and types", () => {
     expect(() =>
-      parseConfig(completeConfig().replace("config_version = 17", 'config_version = "9"')),
-    ).toThrow("config.config_version must be the integer 17");
+      parseConfig(completeConfig().replace("config_version = 18", 'config_version = "9"')),
+    ).toThrow("config.config_version must be the integer 18");
     expect(() =>
-      parseConfig(completeConfig().replace("config_version = 17", "config_version = 4")),
-    ).toThrow("config.config_version must be the integer 17");
+      parseConfig(completeConfig().replace("config_version = 18", "config_version = 4")),
+    ).toThrow("config.config_version must be the integer 18");
   });
 
   it("requires models_file to be a normalized absolute file path", () => {
@@ -541,7 +541,7 @@ operands = { min = 0, max = 0 }
   it("rejects unknown fields at every schema level", () => {
     expect(() =>
       parseConfig(
-        completeConfig().replace("config_version = 17", "config_version = 17\nunexpected = true"),
+        completeConfig().replace("config_version = 18", "config_version = 18\nunexpected = true"),
       ),
     ).toThrow("config.unexpected is not a recognized field");
     expect(() =>
@@ -705,12 +705,12 @@ operands = { min = 0, max = 0 }
   });
 
   it("rejects missing root fields and tables with the wrong shape", () => {
-    expect(() => parseConfig(completeConfig().replace("config_version = 17\n", ""))).toThrow(
+    expect(() => parseConfig(completeConfig().replace("config_version = 18\n", ""))).toThrow(
       "config.config_version is required",
     );
     expect(() =>
       parseConfig(
-        'config_version = 17\nmodels_file = "/etc/pi-sandbox/models.json"\nexecution = "direct"\nidentity = "disabled"\nnetwork = "none"\nextensions = "none"\ntools = "all"\n[workspace]\ndefault = "host"\nallowed = ["host"]\n[workspace.modes.host]\n',
+        'config_version = 18\nmodels_file = "/etc/pi-sandbox/models.json"\nexecution = "direct"\nidentity = "disabled"\nnetwork = "none"\nextensions = "none"\ntools = "all"\n[workspace]\ndefault = "host"\nallowed = ["host"]\n[workspace.modes.host]\n',
       ),
     ).toThrow("config.tools must be a table");
     expect(() =>
@@ -725,8 +725,8 @@ operands = { min = 0, max = 0 }
 
   it("rejects obsolete model authentication and identity policy", () => {
     expect(() =>
-      parseConfig(completeConfig().replace("config_version = 17", "config_version = 16")),
-    ).toThrow("integer 17");
+      parseConfig(completeConfig().replace("config_version = 18", "config_version = 16")),
+    ).toThrow("integer 18");
     for (const table of [
       "[model_auth]\npersonal_providers = []",
       '[model_auth]\npersonal_providers = ["custom"]',
@@ -796,8 +796,8 @@ operands = { min = 0, max = 0 }
       ).toThrow("process_lifetime is not a recognized field");
     }
     expect(() =>
-      parseConfig(completeConfig().replace("config_version = 17", "config_version = 12")),
-    ).toThrow("must be the integer 17");
+      parseConfig(completeConfig().replace("config_version = 18", "config_version = 12")),
+    ).toThrow("must be the integer 18");
   });
 
   it("accepts ordered literal main command paths without reading the installation filesystem", () => {
@@ -1138,7 +1138,7 @@ describe("loadConfig", () => {
         (authored) => resolveWorkspaceSelection(authored.policy).config,
       ),
     ).resolves.toMatchObject({
-      configVersion: 17,
+      configVersion: 18,
       skills: { directories: [] },
       exports: { enabled: false },
       codemode: { enabled: false, timeoutMs: 300000 },

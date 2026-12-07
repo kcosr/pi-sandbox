@@ -2476,6 +2476,7 @@ session_grant = "offer"
             "tool_rules = [{ match = \"same\", mode = \"ask\", session_grant = \"never\" }, { match = \"same\", mode = \"allow\", session_grant = \"never\" }]",
             "enabled = false\ntool_rules = []",
             "enabled = true\nbearer_token_from_env = \"SECRET\"",
+            "enabled = true\noauth = { client_id = \"managed-client\" }",
             "enabled = true\ntimeout_ms = 1000",
         ] {
             for (kind, selector) in [

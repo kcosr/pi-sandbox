@@ -4,19 +4,23 @@
 
 ### Breaking changes
 
+- Advance main policy and service bootstrap to schema 18. Set
+  `config_version = 18` and upgrade service clients and daemon together.
 - Upgrade pinned Pi and reusable extension targets to 1.8.0. Rebuild and upgrade
   service-configured clients and their configuration/audit service together:
   bootstrap and policy inspection now require model schema `pi-1.8.0`.
-  Policy schema advances to 17; service API 1, rules 12 and audit records 7 are unchanged.
+  Service API 1, rules 12 and audit records 7 are unchanged.
   ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
 - Restrict managed models to explicit `openai-completions` and `openai-responses`
-  connections and administrative credentials. Remove `[model_auth]` from policies;
-  personal model login and native provider integrations are unsupported. Update
-  `config_version` to 17 and remove unsupported API/OAuth entries from catalogs.
+  connections and administrative credentials. Remove `[model_auth]` from policies
+  and unsupported API/OAuth entries from catalogs. Personal model login and
+  native provider integrations are unsupported.
   ([#65](https://github.com/kcosr/pi-sandbox/pull/65))
 
 ### Added
 
+- Support Pi OAuth for administrator-selected HTTP MCP servers, with `/mcp`
+  sign-in and sign-out and managed `mcp login` and `mcp logout` commands.
 - Build a native macOS Installer package for service distributions, with a
   self-contained app bundle, Finder launch through the default `.command`
   handler, a CLI symlink, and an optional disk image.

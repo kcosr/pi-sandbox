@@ -9,6 +9,7 @@ import {
 import type { TSchema } from "typebox";
 import { Compile } from "typebox/compile";
 import {
+  type AuthProvider,
   StdioTransport,
   StreamableHttpTransport,
   type McpTransport,
@@ -28,6 +29,7 @@ import { ManagedToolExecutionError } from "../runtime/tool-error.js";
 import type { ResolvedMcpServer } from "./resolve.js";
 import { mcpSubject, resolveMcpPolicy } from "./policy.js";
 import type { ManagedMcpPreferences, McpPreferencePatch, McpPresentation } from "./preferences.js";
+import { managedMcpOAuth } from "./oauth.js";
 
 const MESSAGE_LIMIT = 16 * 1024 * 1024;
 interface ServerEntry {
@@ -39,6 +41,7 @@ interface ServerEntry {
 export interface McpConnection {
   readonly state: string;
   getClient(): Promise<unknown>;
+  prepareOAuth?(): Promise<void>;
   close(): Promise<void>;
 }
 export interface McpCatalogItem {
@@ -51,9 +54,14 @@ export interface ManagedMcpOptions {
     autoEnableCodemode: boolean;
     errors: string[];
   };
-  readonly createTransport: (entry: { name: string }) => McpTransport;
+  readonly createTransport: (
+    entry: { name: string },
+    cwd?: string,
+    authProvider?: AuthProvider,
+  ) => McpTransport;
   readonly toolsOnly: true;
   readonly authentication: false;
+  readonly managedOAuth: typeof managedMcpOAuth;
   readonly management: {
     readonly exposures: readonly McpPresentation[];
     readonly persistenceLabel: string;
@@ -90,6 +98,41 @@ interface InvocationGuard {
   readonly current: () => boolean;
   readonly signal: AbortSignal;
 }
+export function createManagedMcpHttpTransport(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  authProvider: AuthProvider | undefined,
+  getInvocation?: () => InvocationGuard | undefined,
+): StreamableHttpTransport {
+  return new StreamableHttpTransport({
+    url,
+    headers: { ...headers },
+    maxMessageBytes: MESSAGE_LIMIT,
+    ...(authProvider === undefined ? {} : { authProvider }),
+    fetch: async (url, init) => {
+      const method: unknown =
+        init?.method === "POST" && typeof init.body === "string"
+          ? (JSON.parse(init.body) as { method?: unknown }).method
+          : undefined;
+      let signal = init?.signal;
+      if (method === "tools/call") {
+        const invocation = getInvocation?.();
+        if (invocation === undefined || !invocation.current() || invocation.signal.aborted)
+          throw new Error("MCP dispatch invalidated");
+        signal = signal == null ? invocation.signal : AbortSignal.any([signal, invocation.signal]);
+      } else if (method === "notifications/cancelled") {
+        // Cancellation is protocol cleanup and may run after the invocation aborted.
+        const deadline = AbortSignal.timeout(1000);
+        signal = signal == null ? deadline : AbortSignal.any([signal, deadline]);
+      }
+      return fetch(url, {
+        ...init,
+        redirect: "error",
+        ...(signal === undefined ? {} : { signal }),
+      });
+    },
+  });
+}
 interface ServerState {
   readonly resolved: ResolvedMcpServer;
   status: string;
@@ -99,6 +142,10 @@ interface ServerState {
   active: number;
   connection?: McpConnection;
   transport?: McpTransport;
+}
+
+function usesOAuth(policy: ResolvedMcpServer["policy"]): boolean {
+  return policy.transport === "http" && policy.oauth !== undefined;
 }
 function validText(value: unknown, maximum: number): value is string {
   return (
@@ -150,7 +197,10 @@ export class ManagedMcpRuntime {
       readonly getPolicy: () => PolicyEngine | undefined;
       readonly getAuditor: () => ToolAuditor | undefined;
       readonly beforeApproval?: () => void;
-      readonly transportFactory?: (server: ResolvedMcpServer) => McpTransport;
+      readonly transportFactory?: (
+        server: ResolvedMcpServer,
+        authProvider?: AuthProvider,
+      ) => McpTransport;
     },
   ) {
     for (const resolved of options.servers) {
@@ -180,6 +230,7 @@ export class ManagedMcpRuntime {
     return factory({
       toolsOnly: true,
       authentication: false,
+      managedOAuth: managedMcpOAuth,
       management: {
         exposures: this.options.autoEnableCodemode
           ? ["direct", "codemode", "hidden"]
@@ -205,7 +256,11 @@ export class ManagedMcpRuntime {
                 exposure,
                 timeout: policy.timeoutMs / 1000,
                 ...(policy.transport === "http"
-                  ? { url: resolved.url!, headers: resolved.headers! }
+                  ? {
+                      url: resolved.url!,
+                      headers: resolved.headers!,
+                      ...(policy.oauth === undefined ? {} : { oauth: policy.oauth }),
+                    }
                   : {
                       command: policy.command,
                       args: [...policy.args],
@@ -219,7 +274,8 @@ export class ManagedMcpRuntime {
           this.options.preferences?.autoEnableCodemode !== false,
         errors: [],
       }),
-      createTransport: (entry) => this.createTransport(entry.name),
+      createTransport: (entry, _cwd, authProvider) =>
+        this.createTransport(entry.name, authProvider),
       adaptTools: (entry, catalog, connection) => this.adaptTools(entry.name, catalog, connection),
       onServerState: (entry, connection) => this.serverChanged(entry.name, connection),
     });
@@ -268,11 +324,11 @@ export class ManagedMcpRuntime {
     if (state === undefined || this.stopped) return;
     if (state.connection !== undefined && state.connection !== connection) this.invalidate(server);
     state.connection = connection;
-    state.status = ["connecting", "connected", "disconnected", "failed", "closed"].includes(
-      connection.state,
-    )
-      ? connection.state
-      : "unavailable";
+    state.status =
+      (connection.state === "needs-auth" && usesOAuth(state.resolved.policy)) ||
+      ["connecting", "connected", "disconnected", "failed", "closed"].includes(connection.state)
+        ? connection.state
+        : "unavailable";
     if (connection.state !== "connected") this.invalidate(server);
   }
 
@@ -422,6 +478,16 @@ export class ManagedMcpRuntime {
   ): ReturnType<ToolDefinition["execute"]> {
     if (!this.current(admission))
       throw new Error("MCP tool changed or unavailable; make a fresh call");
+    const state = this.servers.get(admission.server)!;
+    if (usesOAuth(state.resolved.policy)) {
+      try {
+        await admission.connection.prepareOAuth?.();
+      } catch {
+        throw new Error("MCP server unavailable");
+      }
+      if (!this.current(admission) || signal?.aborted)
+        throw new Error("MCP tool changed or unavailable; make a fresh call");
+    }
     const policy = this.options.getPolicy();
     if (policy === undefined) throw new Error("MCP policy unavailable");
     if (Buffer.byteLength(JSON.stringify(params)) > MESSAGE_LIMIT)
@@ -470,6 +536,9 @@ export class ManagedMcpRuntime {
         await server.transport?.close();
       throw new ManagedToolExecutionError(
         deadline.signal.aborted ? "timeout" : operationSignal.aborted ? "cancelled" : "error",
+        server.status === "needs-auth" && !dispatchSignal.aborted
+          ? "MCP sign-in required. Run /mcp to sign in."
+          : undefined,
       );
     } finally {
       clearTimeout(timeout);
@@ -478,44 +547,19 @@ export class ManagedMcpRuntime {
     }
   }
 
-  private createTransport(id: string): McpTransport {
+  private createTransport(id: string, authProvider?: AuthProvider): McpTransport {
     const state = this.servers.get(id);
     if (state === undefined || this.stopped || !state.enabled || state.resolved.status !== "ready")
       throw new Error("MCP server unavailable");
     const { resolved } = state;
     const policy = resolved.policy;
+    const provider = usesOAuth(policy) ? authProvider : undefined;
     const transport: McpTransport =
-      this.options.transportFactory?.(resolved) ??
+      this.options.transportFactory?.(resolved, provider) ??
       (policy.transport === "http"
-        ? new StreamableHttpTransport({
-            url: resolved.url!,
-            headers: { ...resolved.headers },
-            maxMessageBytes: MESSAGE_LIMIT,
-            fetch: async (url, init) => {
-              const method: unknown =
-                init?.method === "POST" && typeof init.body === "string"
-                  ? (JSON.parse(init.body) as { method?: unknown }).method
-                  : undefined;
-              let signal = init?.signal;
-              if (method === "tools/call") {
-                const invocation = this.guard.getStore();
-                if (invocation === undefined || !invocation.current() || invocation.signal.aborted)
-                  throw new Error("MCP dispatch invalidated");
-                signal =
-                  signal == null ? invocation.signal : AbortSignal.any([signal, invocation.signal]);
-              } else if (method === "notifications/cancelled") {
-                // Cancellation is protocol cleanup, not another tool dispatch. It may
-                // run after the originating invocation's signal has already aborted.
-                const deadline = AbortSignal.timeout(1000);
-                signal = signal == null ? deadline : AbortSignal.any([signal, deadline]);
-              }
-              return fetch(url, {
-                ...init,
-                redirect: "error",
-                ...(signal === undefined ? {} : { signal }),
-              });
-            },
-          })
+        ? createManagedMcpHttpTransport(resolved.url!, resolved.headers!, provider, () =>
+            this.guard.getStore(),
+          )
         : new StdioTransport({
             command: policy.command,
             args: policy.args,
@@ -577,7 +621,11 @@ export class ManagedMcpRuntime {
     this.controller.abort();
     for (const id of this.servers.keys()) this.invalidate(id);
     await Promise.allSettled(
-      [...this.servers.values()].map((server) => server.transport?.close() ?? Promise.resolve()),
+      [...this.servers.values()].map((server) => {
+        if (usesOAuth(server.resolved.policy) && server.connection !== undefined)
+          return server.connection.close();
+        return server.transport?.close() ?? Promise.resolve();
+      }),
     );
     await Promise.allSettled([...this.pending]);
   }

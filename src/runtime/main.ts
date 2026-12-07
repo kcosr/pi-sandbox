@@ -31,6 +31,7 @@ import { AuditManager, type AuditClient } from "../audit/client.js";
 import type { EnvironmentVariables, ManagedEnvironment, SandboxConfig } from "../domain/index.js";
 import { createPiSandboxExtension } from "../extension/index.js";
 import { resolveMcpServers } from "../mcp/resolve.js";
+import { runMcpCommand } from "../mcp/cli.js";
 import { loadMcpPreferences } from "../mcp/preferences.js";
 import {
   createHostCommandExecutor,
@@ -345,6 +346,7 @@ export async function runPiSandbox({
   workspaceMode,
   listWorkspaceModes: listModes,
   agentDir,
+  mcpCommand,
 }: SandboxArguments): Promise<void> {
   // Supervisors probe the worker before selecting its workspace. Metadata needs no authority.
   if (args.length === 1 && args[0] === "--version") {
@@ -375,6 +377,22 @@ export async function runPiSandbox({
   const { config, models, provenance, accountHome, workspaceSelection } =
     await resolveEffectiveAdministrativeConfiguration(sourceOptions);
   const identityEnvironment = config.environment;
+  if (mcpCommand !== undefined) {
+    const lease = applyManagedEnvironment({
+      ...identityEnvironment.pi,
+      ...(agentDir === undefined ? {} : { PI_CODING_AGENT_DIR: agentDir }),
+    });
+    try {
+      const status = await runMcpCommand(mcpCommand, config.mcp, {
+        ...ambientHostEnvironment,
+        ...identityEnvironment.pi,
+      });
+      if (status !== 0) process.exitCode = status;
+    } finally {
+      lease.restore();
+    }
+    return;
+  }
   const modelFactory = createManagedModelRuntimeFactory({
     models,
     environment: identityEnvironment.pi,

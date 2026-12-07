@@ -113,7 +113,7 @@ pub(crate) fn audit_enabled(listener: &Listener, owner: u32) -> Result<bool> {
     let value = toml_json(
         toml::from_str(std::str::from_utf8(&bytes).map_err(|_| CONFIG)?).map_err(|_| CONFIG)?,
     )?;
-    if value["config_version"] != 17 {
+    if value["config_version"] != 18 {
         return Err(CONFIG);
     }
     audit_shape(&value["audit"])?;
@@ -153,7 +153,7 @@ fn validate_policy(value: &Value) -> Result<()> {
         ],
         &["exports", "skills", "subagents", "extension_guidance"],
     )?;
-    if value["config_version"] != 17 || !value["models_file"].as_str().is_some_and(normalized) {
+    if value["config_version"] != 18 || !value["models_file"].as_str().is_some_and(normalized) {
         return Err(CONFIG);
     }
     audit_shape(&value["audit"])?;
@@ -256,6 +256,7 @@ fn validate_policy(value: &Value) -> Result<()> {
                 "headers",
                 "headers_from_env",
                 "bearer_token_from_env",
+                "oauth",
             ],
             "stdio" => vec!["command", "args", "env", "env_from_env"],
             _ => return Err(CONFIG),
@@ -268,6 +269,24 @@ fn validate_policy(value: &Value) -> Result<()> {
             &optional,
         )?;
         bool_field(server, "enabled")?;
+        if let Some(oauth) = server.get("oauth") {
+            keys(oauth, &["client_id"], &[])?;
+            let valid_id = oauth["client_id"].as_str().is_some_and(|id| {
+                !id.is_empty()
+                    && id.len() <= 512
+                    && !id.chars().any(|c| c.is_whitespace() || c.is_control())
+            });
+            let has_authorization = ["headers", "headers_from_env"].iter().any(|field| {
+                server[*field].as_object().is_some_and(|headers| {
+                    headers
+                        .keys()
+                        .any(|name| name.eq_ignore_ascii_case("Authorization"))
+                })
+            });
+            if !valid_id || has_authorization || server.get("bearer_token_from_env").is_some() {
+                return Err(CONFIG);
+            }
+        }
         if !["direct", "codemode"].contains(&server["exposure"].as_str().ok_or(CONFIG)?)
             || !rules::validate_main_mcp_policy(&server["default_policy"], false)
         {
@@ -408,6 +427,52 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
     fn deadline() -> Instant {
         Instant::now() + Duration::from_secs(6)
+    }
+
+    #[test]
+    fn validates_main_mcp_oauth_and_rejects_schema_17() {
+        let f = Fixture::new();
+        let source = include_str!("../../config/default/config.toml");
+        let with_mcp = |transport: &str, endpoint: &str, extra: &str| {
+            format!(
+                "{source}\n[mcp.servers.broker]\ntransport={transport:?}\n{endpoint}\nenabled=false\nexposure='direct'\ndefault_policy={{mode='allow',session_grant='never',audit=false}}\n{extra}"
+            )
+        };
+        let endpoint = "url='https://broker.example/mcp'";
+        f.write(
+            "policy.toml",
+            with_mcp("http", endpoint, "oauth={client_id='public'}"),
+            false,
+        );
+        assert!(policy(&f.listener, f.owner).is_ok());
+        for extra in [
+            "oauth=true",
+            "oauth={}",
+            "oauth={client_id='bad whitespace'}",
+            "oauth={client_id='public',scope='extra'}",
+            "oauth={client_id='public'}\nbearer_token_from_env='TOKEN'",
+            "oauth={client_id='public'}\nheaders={AuthorizatioN='Bearer TOKEN'}",
+            "oauth={client_id='public'}\nheaders_from_env={authorizatioN='TOKEN'}",
+        ] {
+            f.write("policy.toml", with_mcp("http", endpoint, extra), false);
+            assert!(policy(&f.listener, f.owner).is_err(), "{extra}");
+        }
+        f.write(
+            "policy.toml",
+            with_mcp(
+                "stdio",
+                "command='/usr/bin/false'",
+                "oauth={client_id='public'}",
+            ),
+            false,
+        );
+        assert!(policy(&f.listener, f.owner).is_err());
+        f.write(
+            "policy.toml",
+            source.replace("config_version = 18", "config_version = 17"),
+            false,
+        );
+        assert!(policy(&f.listener, f.owner).is_err());
     }
     #[test]
     fn bootstrap_keeps_authored_source_and_separately_resolves_winning_secrets() {

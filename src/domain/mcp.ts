@@ -47,6 +47,7 @@ export interface McpHttpServerConfig extends McpServerBase {
   readonly headers: EnvironmentVariables;
   readonly headersFromEnv: EnvironmentVariables;
   readonly bearerTokenFromEnv?: string;
+  readonly oauth?: { readonly clientId: string };
 }
 export interface McpStdioServerConfig extends McpServerBase {
   readonly transport: "stdio";

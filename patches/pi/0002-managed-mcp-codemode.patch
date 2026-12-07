@@ -1,8 +1,3 @@
-Subject: Managed MCP transport, catalog admission and bounded Code Mode
-
-Base: Pi v1.8.0 (867444aa64f64a5dd69efe74a620530fa5fd37ea)
-Contract: specs/pi-integration.md
-
 diff --git a/packages/codemode/src/runtime/execution.ts b/packages/codemode/src/runtime/execution.ts
 index 06199e9f3bf1c1aeb9b623c39c37d038448e8438..e6f3f381558e44d7e87f1a54c0f3f58e7e1eca86 100644
 --- a/packages/codemode/src/runtime/execution.ts
@@ -907,8 +902,156 @@ index e046e0255b3f74c07b9edf50cd0f749631ab06e7..68ab1bd82fdc08fc4370e7b10f8153ed
  	calls: CodemodeNestedCall[];
  	/** Temp file with the full text output, when the output was truncated. */
  	fullOutputPath?: string;
+diff --git a/packages/coding-agent/src/extensions/mcp/cli.lazy.ts b/packages/coding-agent/src/extensions/mcp/cli.lazy.ts
+index c79a2754c16d8b4d05c9b316d8b076139213855d..e4c03594b274bc6ee85fdcb85842b3ef1b7df113 100644
+--- a/packages/coding-agent/src/extensions/mcp/cli.lazy.ts
++++ b/packages/coding-agent/src/extensions/mcp/cli.lazy.ts
+@@ -1,2 +1,8 @@
++import type { runManagedMcpOAuthCommand as runManagedCommand } from "./cli.ts";
++
+ /** Loads `pi mcp` and the MCP runtime only when the command runs (see cli.ts). */
+ export const loadMcpCommand = () => import("./cli.ts");
++
++/** Embedding entry point. The embedding supplies one admitted server. */
++export const runManagedMcpOAuthCommand: typeof runManagedCommand = async (...args) =>
++	(await loadMcpCommand()).runManagedMcpOAuthCommand(...args);
+diff --git a/packages/coding-agent/src/extensions/mcp/cli.ts b/packages/coding-agent/src/extensions/mcp/cli.ts
+index c55bc8002060d20f74125c6802c6b61c9d170a6a..63a9ed656d5a1700b147bbd4d8b9eb6b695fe1ae 100644
+--- a/packages/coding-agent/src/extensions/mcp/cli.ts
++++ b/packages/coding-agent/src/extensions/mcp/cli.ts
+@@ -22,12 +22,14 @@ import {
+ 	type McpServerEntry,
+ 	removeMcpServerConfig,
+ } from "./config.ts";
++import type { ManagedMcpOAuthOptions } from "./oauth.ts";
+ import {
+ 	createDefaultTransport,
+ 	McpOAuthCredentialStore,
+ 	McpServerConnection,
+ 	McpServerLog,
+ 	McpSignInCancelledError,
++	type McpTransportFactory,
+ 	signInMcpServer,
+ } from "./runtime.ts";
+ 
+@@ -306,7 +308,7 @@ export async function runMcpCommand(args: string[], options: McpCommandOptions):
+ 				return 1;
+ 			}
+ 			try {
+-				return await login(entry, connection, url, timeout * 1000, options, credentials, log, error);
++				return await login(entry, connection, url, timeout * 1000, options, log, error);
+ 			} finally {
+ 				await connection.close();
+ 			}
+@@ -598,13 +600,52 @@ async function list(
+ 	return failed ? 1 : 0;
+ }
+ 
++/** Run the OAuth CLI against one configuration entry supplied by the embedding. */
++export async function runManagedMcpOAuthCommand(
++	action: "login" | "logout",
++	entry: McpServerEntry,
++	options: { createTransport: McpTransportFactory; oauth: ManagedMcpOAuthOptions },
++): Promise<number> {
++	const { config, name } = entry;
++	if (!("url" in config) || !config.oauth?.clientId || config.enabled === false)
++		throw new Error("MCP OAuth server unavailable");
++	const credentials = new McpOAuthCredentialStore();
++	if (action === "logout") {
++		const removed = await credentials.removeManaged(name, config.url, config.oauth.clientId);
++		console.log(removed ? `Signed out of MCP server "${name}".` : `No stored credentials for MCP server "${name}".`);
++		return 0;
++	}
++	const connection = new McpServerConnection({
++		entry,
++		cwd: process.cwd(),
++		createTransport: options.createTransport,
++		credentials,
++		toolsOnly: true,
++		authentication: false,
++		managedOAuth: options.oauth,
++		onTools: () => {},
++	});
++	try {
++		return await login(
++			entry,
++			connection,
++			config.url,
++			DEFAULT_LOGIN_TIMEOUT_SECONDS * 1000,
++			{},
++			console.log,
++			console.error,
++		);
++	} finally {
++		await connection.close();
++	}
++}
++
+ async function login(
+ 	entry: McpServerEntry,
+ 	connection: McpServerConnection,
+ 	url: string,
+ 	timeoutMs: number,
+-	options: McpCommandOptions,
+-	credentials: McpOAuthCredentialStore,
++	options: Pick<McpCommandOptions, "openUrl">,
+ 	log: (line: string) => void,
+ 	error: (line: string) => void,
+ ): Promise<number> {
+@@ -616,7 +657,11 @@ async function login(
+ 		return 0;
+ 	} catch {
+ 		if (connection.state !== "needs-auth") {
+-			error(`MCP server "${name}" failed to connect: ${connection.error ?? "unknown error"}`);
++			error(
++				connection.managedOAuth
++					? `MCP server "${name}" unavailable.`
++					: `MCP server "${name}" failed to connect: ${connection.error ?? "unknown error"}`,
++			);
+ 			return 1;
+ 		}
+ 	}
+@@ -626,7 +671,7 @@ async function login(
+ 	try {
+ 		await signInMcpServer({
+ 			serverUrl: url,
+-			store: credentials.forServer(name, url),
++			store: connection.oauthStore!,
+ 			settings: connection.oauthSettings(),
+ 			challenge: connection.challenge,
+ 			prompt: {
+@@ -637,12 +682,15 @@ async function login(
+ 				promptForRedirectUrl: (signal) => waitForRedirectUrl(signal, interactive),
+ 			},
+ 			signal: AbortSignal.timeout(timeoutMs),
++			managedOAuth: connection.managedOAuth,
+ 		});
+ 	} catch (signInError) {
+ 		error(
+ 			signInError instanceof McpSignInCancelledError
+ 				? `Sign-in to MCP server "${name}" was cancelled or not completed within ${Math.round(timeoutMs / 1000)} seconds.`
+-				: `Sign-in to MCP server "${name}" failed: ${errorMessage(signInError)}`,
++				: connection.managedOAuth
++					? `Sign-in to MCP server "${name}" failed.`
++					: `Sign-in to MCP server "${name}" failed: ${errorMessage(signInError)}`,
+ 		);
+ 		return 1;
+ 	}
+@@ -650,7 +698,11 @@ async function login(
+ 	try {
+ 		await connection.reconnect();
+ 	} catch (connectError) {
+-		error(`Signed in, but ${errorMessage(connectError)}`);
++		error(
++			connection.managedOAuth
++				? "Signed in, but the MCP server is unavailable."
++				: `Signed in, but ${errorMessage(connectError)}`,
++		);
+ 		return 1;
+ 	}
+ 	log(`Signed in to MCP server "${name}" (${connection.tools.length} tools).`);
 diff --git a/packages/coding-agent/src/extensions/mcp/index.ts b/packages/coding-agent/src/extensions/mcp/index.ts
-index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a045631c6d 100644
+index d3ef248b48e280073fd3e88737a4af8c4d98b168..c31a4daaaec795ca28cfea46277c654293cdd96c 100644
 --- a/packages/coding-agent/src/extensions/mcp/index.ts
 +++ b/packages/coding-agent/src/extensions/mcp/index.ts
 @@ -27,7 +27,7 @@
@@ -920,7 +1063,16 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  import type { SelectItem } from "@earendil-works/pi-tui";
  import type { TSchema } from "typebox";
  import { getAgentDir } from "../../config.ts";
-@@ -62,12 +62,44 @@ import {
+@@ -52,7 +52,7 @@ import {
+ 	type McpServerEntry,
+ 	updateMcpServerConfig,
+ } from "./config.ts";
+-import type { McpOAuthCredentialStore, McpSignInPrompt } from "./oauth.ts";
++import type { ManagedMcpOAuthOptions, McpOAuthCredentialStore, McpSignInPrompt } from "./oauth.ts";
+ import {
+ 	createMcpResourceToolDefinitions,
+ 	LIST_MCP_RESOURCE_TEMPLATES_TOOL,
+@@ -62,12 +62,46 @@ import {
  import { loadMcpRuntime } from "./runtime.lazy.ts";
  import type * as McpRuntime from "./runtime.ts";
  import type { McpServerConnection, McpServerLog, McpTransportFactory } from "./runtime.ts";
@@ -947,6 +1099,8 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
 +	toolsOnly?: boolean;
 +	/** Disable automatic OAuth and provider-token authentication. */
 +	authentication?: boolean;
++	/** OAuth only for HTTP entries with an explicitly configured client ID. */
++	managedOAuth?: ManagedMcpOAuthOptions;
 +	/** Disable /mcp, or restrict it to preferences for externally owned configuration. */
 +	management?: boolean | McpManagementOptions;
 +	/** Disable raw server log persistence. */
@@ -966,24 +1120,47 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  	/** Defaults to reading `mcp.json` from the agent directory and the trusted project. */
  	loadConfig?: (ctx: ExtensionContext) => LoadedMcpConfig;
  	/** Defaults to stdio and streamable HTTP transports built from the server config. */
-@@ -276,6 +308,16 @@ const MCP_USAGE = "Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp
+@@ -187,7 +221,10 @@ export interface McpServerListing {
+  * tools are reached and a one-line summary. The model learns of the servers from it, since neither
+  * codemode nor tool_search lists them. Undefined when there are no such servers.
+  */
+-export function renderServersSection(servers: readonly McpServerListing[]): string | undefined {
++export function renderServersSection(
++	servers: readonly McpServerListing[],
++	includeSummaries = true,
++): string | undefined {
+ 	const listed = servers
+ 		.filter((server) => isEnabled(server) && hasIndirectTools(server.entry))
+ 		.sort((a, b) => a.entry.name.localeCompare(b.entry.name));
+@@ -210,7 +247,7 @@ export function renderServersSection(servers: readonly McpServerListing[]): stri
+ 			: Math.min(MAX_SERVER_DESCRIPTION_CHARS, Math.floor((MAX_SERVERS_SECTION_CHARS - size(kept)) / kept) - 2);
+ 	const lines = listed.slice(0, kept).map((server, index) => {
+ 		const summary =
+-			perServer > 0
++			includeSummaries && perServer > 0
+ 				? truncate(mcpServerSummary(server.entry.config.description, server.connection?.instructions), perServer)
+ 				: "";
+ 		return summary ? `${heads[index]}: ${summary}` : heads[index];
+@@ -276,6 +313,18 @@ const MCP_USAGE = "Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp
  
  export function createMcpExtension(options: McpExtensionOptions = {}): ExtensionFactory {
  	return (pi: ExtensionAPI) => {
 +		const management = typeof options.management === "object" ? options.management : undefined;
 +		const sanitized = management !== undefined || options.management === false;
++		const canSignIn = (server: McpServer) =>
++			isEnabled(server) && server.connection?.oauthUrl !== undefined && (!management || !!options.managedOAuth);
 +		const stateDescription = (server: McpServer, withError = true) =>
-+			sanitized && isEnabled(server) && server.connection?.state === "needs-auth"
++			sanitized && isEnabled(server) && server.connection?.state === "needs-auth" && !canSignIn(server)
 +				? "unavailable"
 +				: describeState(server, withError && !sanitized);
 +		const emptyServers = management
 +			? "No MCP servers are available."
 +			: `No MCP servers configured. Add them to ${resolve(getAgentDir(), "mcp.json")} or .pi/mcp.json.`;
-+		const usage = management ? "Usage: /mcp, /mcp reconnect [server]" : MCP_USAGE;
++		const usage = management && !options.managedOAuth ? "Usage: /mcp, /mcp reconnect [server]" : MCP_USAGE;
  		let servers: McpServer[] = [];
  		/** Servers from `mcp.json`, which take precedence over registered servers of the same name. */
  		let configuredEntries: McpServerEntry[] = [];
-@@ -341,6 +383,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -341,6 +390,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		/** Servers extensions registered, except names `mcp.json` defines, which take precedence. */
  		const registeredServers = (): { servers: McpServer[]; overridden: string[] } => {
@@ -991,7 +1168,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			const registered: McpServer[] = [];
  			const overriddenNames: string[] = [];
  			for (const { name, config, extensionPath } of pi.getMcpServers()) {
-@@ -374,7 +417,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -374,7 +424,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		/** Tool names currently offered by each server. */
  		const serverTools = new Map<string, Set<string>>();
  		/** Last definition registered under each tool name, to re-register withdrawn tools as hidden. */
@@ -1000,7 +1177,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  
  		// A resumed session renders calls to MCP tools before their server connected, if it ever does.
  		pi.registerToolRenderer((toolName, next) => {
-@@ -413,6 +456,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -413,6 +463,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				current.add(name);
  				return name;
  			};
@@ -1008,7 +1185,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			for (const tool of connection.tools) {
  				const definition = createMcpToolDefinition({
  					server,
-@@ -422,6 +466,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -422,6 +473,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					namespace,
  					timeoutMs: connection.timeoutMs,
  					getClient: async () => {
@@ -1017,7 +1194,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  						// A prepared call can outlive this definition's connection while the readiness
  						// hook waits for a disable/re-enable. Resolve the replacement at execution time.
  						const current = findServer(server);
-@@ -437,7 +483,15 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -437,7 +490,15 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						return client;
  					},
  					readableResources: () => resourceServers().some((current) => current.name === server),
@@ -1033,7 +1210,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				definitions.set(definition.name, definition);
  				pi.registerTool(definition);
  			}
-@@ -476,6 +530,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -476,6 +537,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * one of them is direct, and so on. They are hidden when no server has resources.
  		 */
  		const syncResourceTools = () => {
@@ -1041,39 +1218,62 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			const exposures = new Set(serversWithResources().map((server) => exposureOf(server.entry)));
  			const exposure = (["direct", "codemode", "deferred"] as const).find((candidate) => exposures.has(candidate));
  			const next = exposure ?? "hidden";
-@@ -542,7 +597,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -540,16 +602,28 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+ 		const tokensAtSignIn = new Map<McpServerConnection, string>();
+ 		const storedTokens = (connection: McpServerConnection): string => {
  			const url = connection.oauthUrl;
- 			return url && credentials ? JSON.stringify(credentials.tokens(connection.name, url) ?? null) : "null";
- 		};
+-			return url && credentials ? JSON.stringify(credentials.tokens(connection.name, url) ?? null) : "null";
++			const clientId = connection.managedOAuth ? connection.oauthSettings().clientId : undefined;
++			return url && credentials
++				? JSON.stringify(credentials.tokens(connection.name, url, clientId) ?? null)
++				: "null";
++		};
 +		const withdrawCatalog = (connection: McpServerConnection) => {
 +			options.adaptTools?.(connection.entry, [], connection);
 +			hideTools(connection.entry.name);
-+		};
+ 		};
  		const onConnectionChange = (connection: McpServerConnection) => {
 +			options.onServerState?.(connection.entry, connection);
 +			if (connection.state !== "connected" && options.adaptTools) withdrawCatalog(connection);
  			if (connection.state !== "needs-auth") tokensAtSignIn.delete(connection);
  			else if (!tokensAtSignIn.has(connection)) tokensAtSignIn.set(connection, storedTokens(connection));
  			emitChange();
-@@ -567,9 +628,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+ 		};
+ 		/** Reconnect servers that need a sign-in when their credentials were stored since. */
+ 		const reconnectSignedIn = async (ctx: ExtensionContext) => {
+-			const signedIn = [...tokensAtSignIn].filter(([connection, tokens]) => storedTokens(connection) !== tokens);
++			const signedIn = [...tokensAtSignIn].filter(([connection, tokens]) => {
++				const current = storedTokens(connection);
++				return current !== "null" && current !== tokens;
++			});
+ 			if (signedIn.length === 0) return;
+ 			for (const [connection] of signedIn) tokensAtSignIn.delete(connection);
+ 			await Promise.allSettled(signedIn.map(([connection]) => connection.reconnect()));
+@@ -563,13 +637,20 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+ 		): Promise<McpServerConnection | undefined> => {
+ 			const runtime = await loadMcpRuntime();
+ 			if (!isCurrent()) return undefined;
++			const oauth = options.managedOAuth && "url" in server.entry.config && server.entry.config.oauth;
+ 			const connection = new runtime.McpServerConnection({
  				entry: server.entry,
  				cwd: sessionCwd,
  				createTransport: options.createTransport ?? runtime.createDefaultTransport,
 -				credentials: getCredentials(runtime),
 -				providerToken: async (provider) => modelRegistry?.getApiKeyForProvider(provider),
 -				log: getServerLog(runtime),
-+				credentials: options.authentication === false ? undefined : getCredentials(runtime),
++				credentials: oauth || options.authentication !== false ? getCredentials(runtime) : undefined,
 +				authentication: options.authentication,
++				managedOAuth: options.managedOAuth,
 +				toolsOnly: options.toolsOnly,
 +				providerToken:
-+					options.authentication === false
++					options.authentication === false || options.managedOAuth
 +						? undefined
 +						: async (provider) => modelRegistry?.getApiKeyForProvider(provider),
 +				log: options.serverLogging === false ? undefined : getServerLog(runtime),
  				onTools: (connection) => {
  					if (isCurrent()) registerTools(connection);
  				},
-@@ -639,15 +705,17 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -639,15 +720,17 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * that connected later.
  		 */
  		const reportProblems = (ctx: ExtensionContext, only?: readonly McpServer[]) => {
@@ -1094,7 +1294,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				"warning",
  			);
  		};
-@@ -656,17 +724,32 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -656,17 +739,32 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * Save a config change; returns an error message when the file could not be updated. Changes to
  		 * registered servers only apply to the current session. `inProject` adds a project override.
  		 */
@@ -1132,7 +1332,62 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			return undefined;
  		};
  
-@@ -728,7 +811,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -678,30 +776,34 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+ 		): Promise<string | undefined> => {
+ 			const connection = server.connection;
+ 			const url = connection?.oauthUrl;
+-			if (!connection || !url) return `MCP server "${server.entry.name}" does not use OAuth.`;
++			if (!canSignIn(server) || !connection || !url || !connection.oauthStore)
++				return `MCP server "${server.entry.name}" does not use OAuth.`;
+ 			const runtime = await loadMcpRuntime();
+ 			const signal = cancel ? AbortSignal.any([session.signal, cancel]) : session.signal;
+ 			try {
+ 				await track(
+ 					runtime.signInMcpServer({
+ 						serverUrl: url,
+-						store: getCredentials(runtime).forServer(server.entry.name, url),
++						store: connection.oauthStore,
+ 						settings: connection.oauthSettings(),
+ 						challenge: connection.challenge,
+ 						prompt,
+ 						signal,
++						managedOAuth: connection.managedOAuth,
+ 					}),
+ 				);
+ 			} catch (error) {
+ 				if (error instanceof runtime.McpSignInCancelledError) return "Sign-in cancelled.";
+-				return `Sign-in failed: ${errorMessage(error)}`;
++				return sanitized ? "MCP sign-in failed." : `Sign-in failed: ${errorMessage(error)}`;
+ 			}
+ 			// The challenge that asked for this sign-in (for example for more scope) is answered.
+ 			connection.challenge = undefined;
+ 			try {
+ 				await connection.reconnect();
+ 			} catch (error) {
+-				return `Signed in, but ${errorMessage(error)}`;
++				return sanitized
++					? "Signed in, but the MCP server is unavailable."
++					: `Signed in, but ${errorMessage(error)}`;
+ 			}
+ 			return undefined;
+ 		};
+@@ -709,8 +811,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+ 		const signOut = async (server: McpServer): Promise<boolean> => {
+ 			const connection = server.connection;
+ 			const url = connection?.oauthUrl;
+-			if (!connection || !url) return false;
+-			const removed = getCredentials(await loadMcpRuntime()).remove(server.entry.name, url);
++			if (!canSignIn(server) || !connection || !url) return false;
++			const store = getCredentials(await loadMcpRuntime());
++			const clientId = connection.managedOAuth ? connection.oauthSettings().clientId : undefined;
++			const removed =
++				clientId === undefined
++					? store.remove(server.entry.name, url)
++					: await store.removeManaged(server.entry.name, url, clientId);
+ 			await connection.signOut();
+ 			return removed;
+ 		};
+@@ -728,7 +835,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				await ready;
  				return undefined;
  			} catch (error) {
@@ -1141,7 +1396,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			}
  		};
  
-@@ -738,10 +821,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -738,10 +845,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			enabled: boolean,
  			inProject = false,
  		): Promise<string | undefined> => {
@@ -1154,7 +1409,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				server.attempt = undefined;
  				server.connection = undefined;
  				if (connection) {
-@@ -763,8 +847,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -763,8 +871,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			return undefined;
  		};
  
@@ -1165,7 +1420,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			if (failed) return failed;
  			if (server.connection?.state === "connected") registerTools(server.connection);
  			syncResourceTools();
-@@ -786,8 +870,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -786,8 +894,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// ---------------------------------------------------------------------------------------
  
  		const notices = () => [
@@ -1176,7 +1431,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  		];
  
  		const serversMenu = (): McpMenu => ({
-@@ -798,9 +882,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -798,9 +906,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				.map((server) => ({
  					value: server.entry.name,
  					label: server.entry.name,
@@ -1190,7 +1445,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			confirmLabel: "manage",
  			cancelLabel: "close",
  		});
-@@ -817,8 +903,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -817,8 +927,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				};
  			}
  			const { entry, connection } = server;
@@ -1202,7 +1457,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  					? "for this session"
  					: entry.override
  						? "saved to the project mcp.json"
-@@ -826,7 +913,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -826,7 +937,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  							? `saved to the ${entry.scope} mcp.json`
  							: "saved to mcp.json";
  			// Global servers without an override can be turned on or off for the trusted project alone.
@@ -1211,21 +1466,21 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			const inProjectSaved = "saved to the project mcp.json";
  			const items: SelectItem[] = [];
  			if (!isEnabled(server)) {
-@@ -836,7 +923,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -836,7 +947,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				}
  			} else {
  				const state = connection?.state;
 -				if (state === "needs-auth")
-+				if (!management && state === "needs-auth")
++				if ((canSignIn(server) && state === "needs-auth") || (!management && !sanitized && state === "needs-auth"))
  					items.push({ value: "signin", label: "Sign in", description: "opens the browser" });
  				if (state === "connected" && connection) {
  					items.push({ value: "tools", label: "Tools", description: `${connection.tools.length} offered` });
-@@ -844,22 +931,36 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -844,22 +955,36 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				if (state === "failed" || state === "disconnected" || state === "connected" || state === "needs-auth") {
  					items.push({ value: "reconnect", label: "Reconnect" });
  				}
 -				if (state === "connected" && connection?.oauthUrl) {
-+				if (!management && state === "connected" && connection?.oauthUrl) {
++				if (canSignIn(server) && (state === "connected" || (options.managedOAuth && state === "needs-auth"))) {
  					items.push({ value: "signout", label: "Sign out", description: "deletes the stored credentials" });
  				}
 -				items.push({ value: "exposure", label: "Exposure", description: exposureOf(entry) });
@@ -1264,7 +1519,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				.filter((line): line is string => line !== undefined)
  				.join("\n");
  			return {
-@@ -882,10 +983,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -882,10 +1007,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				items: (server.connection?.tools ?? []).map((tool) => {
  					const toolExposure = getMcpToolExposure(server.entry.config, tool.name);
  					const description = firstLine(tool.description ?? "");
@@ -1279,7 +1534,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  					};
  				}),
  				empty: "The server offers no tools.",
-@@ -896,16 +999,19 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -896,16 +1023,19 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		const chooseExposure = async (ui: McpUi, server: McpServer): Promise<string | undefined> => {
  			const current = exposureOf(server.entry);
@@ -1303,7 +1558,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				})),
  				selected: current,
  				confirmLabel: "save",
-@@ -939,25 +1045,33 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -939,25 +1069,33 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			);
  		};
  
@@ -1337,11 +1592,11 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  		};
  
  		const runAction = async (ui: McpUi, ctx: ExtensionContext, server: McpServer, action: string) => {
-+			if (management && ["signin", "signout", "enable-project", "disable-project"].includes(action)) return;
++			if (management && ["enable-project", "disable-project"].includes(action)) return;
  			const { signal } = session;
  			let message: string | undefined;
  			switch (action) {
-@@ -1014,12 +1128,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1014,12 +1152,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		const formatStatus = (): string => {
  			if (servers.length === 0 && configErrors.length === 0 && overridden.length === 0) {
@@ -1356,7 +1611,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				if (connection?.state === "needs-auth")
  					return `${name}: needs sign-in, run /mcp login ${name} (${exposure})`;
  				const tools = connection?.state === "connected" ? `, ${connection.tools.length} tools` : "";
-@@ -1034,8 +1149,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1034,8 +1173,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						: "";
  				return `${name}: ${state}${tools} (${exposure})${error}`;
  			});
@@ -1368,7 +1623,23 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			return lines.join("\n");
  		};
  
-@@ -1143,7 +1259,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1066,11 +1206,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+ 			return candidates.find((server) => server.entry.name === choice);
+ 		};
+ 
+-		const usesOAuth = (server: McpServer) => server.connection?.oauthUrl !== undefined;
+ 		const oauthPick = {
+-			eligible: usesOAuth,
++			eligible: canSignIn,
+ 			preferred: (server: McpServer) => server.connection?.state === "needs-auth",
+-			none: "No enabled MCP server uses OAuth. Only HTTP servers without an Authorization header do.",
++			none: management
++				? "No enabled MCP server uses OAuth."
++				: "No enabled MCP server uses OAuth. Only HTTP servers without an Authorization header do.",
+ 		};
+ 
+ 		const loginCommand = async (server: McpServer, ctx: ExtensionCommandContext) => {
+@@ -1143,7 +1284,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				.catch((error: unknown) => {
  					// The session may have been disposed meanwhile, which makes ctx stale.
  					try {
@@ -1380,12 +1651,16 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  					} catch {}
  				});
  		});
-@@ -1174,6 +1293,21 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1174,9 +1318,28 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// Every prompt lists the servers in the `mcp_servers` section as they are when it starts. Pi
  		// appends the section to the conversation when it changed, for example after a server connected.
  		pi.on("before_agent_start", async (event, ctx) => {
 +			if (options.toolsOnly) {
 +				for (const server of servers) {
++					if (isEnabled(server) && server.connection?.state === "connected" && server.connection.oauthUrl) {
++						server.ready = server.connection.prepareOAuth().catch(() => undefined);
++						waitedForStartup = false;
++					}
 +					if (
 +						isEnabled(server) &&
 +						server.connection &&
@@ -1401,8 +1676,12 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
 +			}
  			await waitForDirectServers(ctx);
  			const { sections } = event.systemPromptOptions;
- 			const section = renderServersSection(servers);
-@@ -1214,7 +1348,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+-			const section = renderServersSection(servers);
++			const section = renderServersSection(servers, !sanitized);
+ 			if (section) sections[MCP_SERVERS_SECTION] = section;
+ 			else delete sections[MCP_SERVERS_SECTION];
+ 		});
+@@ -1214,7 +1377,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// Servers registered or unregistered during the session connect or disconnect right away.
  		pi.on("mcp_servers_change", async (_event, ctx) => {
  			const { signal } = session;
@@ -1411,7 +1690,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  			const registered = registeredServers();
  			overridden = registered.overridden;
  			const next = new Map(registered.servers.map((server) => [server.entry.name, server]));
-@@ -1240,7 +1374,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1240,7 +1403,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					return;
  				}
  			} catch (error) {
@@ -1423,7 +1702,7 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				return;
  			}
  			if (signal.aborted) return;
-@@ -1250,22 +1387,27 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1250,31 +1416,35 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		pi.on("session_shutdown", async () => {
  			session.abort();
  			const closing = connections();
@@ -1444,16 +1723,17 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				if (rest.length > 0) return null;
  				if (server === undefined) {
 -					return ["login", "logout", "reconnect"]
-+					return (management ? ["reconnect"] : ["login", "logout", "reconnect"])
++					return (management && !servers.some(canSignIn) ? ["reconnect"] : ["login", "logout", "reconnect"])
  						.filter((item) => item.startsWith(action ?? ""))
  						.map((item) => ({ value: `${item} `, label: item }));
  				}
  				if (action !== "login" && action !== "logout" && action !== "reconnect") return null;
-+				if (management && action !== "reconnect") return null;
  				const items = servers
  					.filter((candidate) =>
- 						action === "reconnect" ? candidate.connection !== undefined : usesOAuth(candidate),
-@@ -1274,7 +1416,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+-						action === "reconnect" ? candidate.connection !== undefined : usesOAuth(candidate),
++						action === "reconnect" ? candidate.connection !== undefined : canSignIn(candidate),
+ 					)
+ 					.filter((candidate) => candidate.entry.name.startsWith(server))
  					.map((candidate) => ({
  						value: `${action} ${candidate.entry.name}`,
  						label: candidate.entry.name,
@@ -1462,18 +1742,22 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  					}));
  				return items.length > 0 ? items : null;
  			},
-@@ -1288,8 +1430,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1288,8 +1458,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					}
  					return;
  				}
 -				if (extra.length > 0) {
 -					ctx.ui.notify(MCP_USAGE, "warning");
-+				if (extra.length > 0 || (management && action !== "reconnect")) {
++				const credentialAction = action === "login" || action === "logout";
++				if (
++					extra.length > 0 ||
++					(management && action !== "reconnect" && !(options.managedOAuth && credentialAction))
++				) {
 +					ctx.ui.notify(usage, "warning");
  					return;
  				}
  				await pending;
-@@ -1324,14 +1466,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1324,14 +1498,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						else {
  							ensureDiscoveryActive(ctx);
  							ctx.ui.notify(
@@ -1490,8 +1774,154 @@ index d3ef248b48e280073fd3e88737a4af8c4d98b168..bf688dde64517bbee89f7f989266c7a0
  				}
  			},
  		});
+diff --git a/packages/coding-agent/src/extensions/mcp/oauth.ts b/packages/coding-agent/src/extensions/mcp/oauth.ts
+index 5a6aba3cd41a5a3747383d8df7f64fe117c4757e..d3b0ad2923eb01633e6f8eb7358e7d0e589fa7f2 100644
+--- a/packages/coding-agent/src/extensions/mcp/oauth.ts
++++ b/packages/coding-agent/src/extensions/mcp/oauth.ts
+@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
+ import { mkdirSync } from "node:fs";
+ import { join } from "node:path";
+ import { oauthErrorHtml, oauthSuccessHtml } from "@earendil-works/pi-ai/utils/oauth-page";
+-import { mcpNamespace } from "@earendil-works/pi-mcp";
++import { type McpFetch, mcpNamespace } from "@earendil-works/pi-mcp";
+ import {
+ 	completeMcpSignIn,
+ 	createMcpAuthProvider as createAuthProvider,
+@@ -43,6 +43,19 @@ const REFRESH_LOCK_RETRY_MS = 100;
+ 
+ type StoredStates = Record<string, McpOAuthState>;
+ 
++/** Network controls supplied by the host embedding for admitted OAuth servers. */
++export interface ManagedMcpOAuthOptions {
++	fetch: McpFetch;
++	validateUrl: (url: URL) => void;
++}
++
++export function checkManagedResourceMetadata(serverUrl: string, challenge: OAuthChallenge | undefined): void {
++	const metadata = challenge?.resourceMetadataUrl;
++	if (metadata && metadata.origin !== new URL(serverUrl).origin) {
++		throw new Error("MCP OAuth resource metadata must be on the server origin");
++	}
++}
++
+ function parseStates(content: string | undefined): StoredStates {
+ 	if (!content?.trim()) return {};
+ 	const parsed: unknown = JSON.parse(content);
+@@ -73,13 +86,18 @@ export class McpOAuthCredentialStore {
+ 		this.lockDir = backend ? lockDir : getAgentDir();
+ 	}
+ 
+-	forServer(name: string, serverUrl: string): McpOAuthServerStore {
++	forServer(name: string, serverUrl: string, clientId?: string): McpOAuthServerStore {
+ 		const { key, legacyKey } = storeKeys(name, serverUrl);
+ 		return {
+ 			// The first server to load legacy state takes it over; others with the same URL sign in again.
+ 			load: () =>
+ 				this.backend.withLock((current) => {
+ 					const states = parseStates(current);
++					// A managed registration cannot take over an unbound or differently registered grant.
++					if (clientId !== undefined) {
++						const state = states[key];
++						return { result: state?.clientInformation?.client_id === clientId ? state : undefined };
++					}
+ 					if (states[key] || !states[legacyKey]) return { result: states[key] };
+ 					states[key] = states[legacyKey];
+ 					delete states[legacyKey];
+@@ -87,7 +105,7 @@ export class McpOAuthCredentialStore {
+ 				}),
+ 			save: (state) =>
+ 				this.write((states) => {
+-					states[key] = state;
++					states[key] = clientId === undefined ? state : { ...state, clientInformation: { client_id: clientId } };
+ 				}),
+ 			withRefreshLock: (fn) => this.withRefreshLock(key, fn),
+ 		};
+@@ -129,10 +147,26 @@ export class McpOAuthCredentialStore {
+ 	}
+ 
+ 	/** The stored tokens of a server, for noticing sign-ins done by another process. Does not take over legacy state. */
+-	tokens(name: string, serverUrl: string): McpOAuthState["tokens"] {
++	tokens(name: string, serverUrl: string, clientId?: string): McpOAuthState["tokens"] {
+ 		const { key, legacyKey } = storeKeys(name, serverUrl);
+ 		const states = this.backend.withLock((current) => ({ result: parseStates(current) }));
+-		return (states[key] ?? states[legacyKey])?.tokens;
++		if (clientId === undefined) return (states[key] ?? states[legacyKey])?.tokens;
++		const state = states[key];
++		return state?.clientInformation?.client_id === clientId ? state.tokens : undefined;
++	}
++
++	/** Delete credentials after the same cross-process lock used by the refresh
++	 * exchange. An ordinary close also waits for the auth provider to settle. */
++	async removeManaged(name: string, serverUrl: string, clientId: string): Promise<boolean> {
++		const { key } = storeKeys(name, serverUrl);
++		return this.withRefreshLock(key, async () =>
++			this.backend.withLock((current) => {
++				const states = parseStates(current);
++				if (states[key]?.clientInformation?.client_id !== clientId) return { result: false };
++				delete states[key];
++				return { result: true, next: serializeStates(states) };
++			}),
++		);
+ 	}
+ 
+ 	/** Returns whether credentials were stored for the server. Removes legacy state the server would take over. */
+@@ -177,6 +211,7 @@ export function createMcpAuthProvider(options: {
+ 	store: McpOAuthServerStore;
+ 	settings: () => McpOAuthSettings;
+ 	onChallenge: (challenge: OAuthChallenge) => void;
++	fetch?: McpFetch;
+ }): McpAuthProvider {
+ 	return createAuthProvider({ ...options, ...PI_CLIENT, settings: () => piSettings(options.settings()) });
+ }
+@@ -211,8 +246,10 @@ export async function signInMcpServer(options: {
+ 	challenge?: OAuthChallenge;
+ 	prompt: McpSignInPrompt;
+ 	signal?: AbortSignal;
++	managedOAuth?: ManagedMcpOAuthOptions;
+ }): Promise<void> {
+-	const { serverUrl, store, challenge, prompt, signal } = options;
++	const { serverUrl, store, challenge, prompt, signal, managedOAuth } = options;
++	if (managedOAuth) checkManagedResourceMetadata(serverUrl, challenge);
+ 	const settings = piSettings(options.settings);
+ 	const { callback, redirectUrl } = await listenForLoopbackSignIn({
+ 		serverUrl,
+@@ -222,17 +259,31 @@ export async function signInMcpServer(options: {
+ 		renderPage: renderCallbackPage,
+ 	});
+ 	try {
+-		const signIn = { serverUrl, store, settings, redirectUrl, challenge, signal, ...PI_CLIENT };
++		const signIn = {
++			serverUrl,
++			store,
++			settings,
++			redirectUrl,
++			challenge,
++			signal,
++			fetch: managedOAuth?.fetch,
++			lockBrowserStep: managedOAuth !== undefined,
++			...PI_CLIENT,
++		};
+ 		const authorization = await startMcpSignIn(signIn);
+ 		if (authorization.kind === "authorized") return;
+-		prompt.showAuthorizationUrl(new URL(authorization.authorizationUrl));
++		const authorizationUrl = new URL(authorization.authorizationUrl);
++		managedOAuth?.validateUrl(authorizationUrl);
++		prompt.showAuthorizationUrl(authorizationUrl);
+ 		const response = await waitForLoopbackSignIn({
+ 			callback,
+ 			authorization,
+ 			promptForRedirectUrl: (promptSignal) => prompt.promptForRedirectUrl(promptSignal),
+ 			signal,
+ 		});
+-		await completeMcpSignIn({ ...signIn, authorization, response });
++		const complete = () => completeMcpSignIn({ ...signIn, authorization, response });
++		if (managedOAuth) await store.withRefreshLock(complete);
++		else await complete();
+ 	} finally {
+ 		await callback.close();
+ 	}
 diff --git a/packages/coding-agent/src/extensions/mcp/runtime.ts b/packages/coding-agent/src/extensions/mcp/runtime.ts
-index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46630333ee 100644
+index 60448e6b4dccc0164b58665fc76ba8757157aee3..0f0211c6e34d3fdf44d7128c2baf0b783fbc17b3 100644
 --- a/packages/coding-agent/src/extensions/mcp/runtime.ts
 +++ b/packages/coding-agent/src/extensions/mcp/runtime.ts
 @@ -19,11 +19,13 @@ import {
@@ -1508,18 +1938,44 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  	type McpTransport,
  	type ReadResourceResult,
  	type Resource,
-@@ -169,6 +171,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -35,6 +37,7 @@ import {
+ import {
+ 	type McpAuthProvider,
+ 	McpOAuthAuthorizationRequiredError,
++	type McpOAuthServerStore,
+ 	type McpOAuthSettings,
+ 	type OAuthChallenge,
+ } from "@earendil-works/pi-mcp/oauth";
+@@ -43,7 +46,12 @@ import { resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../core/res
+ import { sliceTail } from "../../core/tools/truncate.ts";
+ import type { McpServerEntry } from "./config.ts";
+ import type { McpServerLog } from "./log.ts";
+-import { createMcpAuthProvider, type McpOAuthCredentialStore } from "./oauth.ts";
++import {
++	checkManagedResourceMetadata,
++	createMcpAuthProvider,
++	type ManagedMcpOAuthOptions,
++	type McpOAuthCredentialStore,
++} from "./oauth.ts";
+ import type { McpResourceServer } from "./resources.ts";
+ import type { McpToolCaller } from "./tools.ts";
+ 
+@@ -169,6 +177,14 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	challenge: OAuthChallenge | undefined;
  	private client: McpClient | undefined;
  	private opening: Promise<McpClient> | undefined;
 +	private readonly toolsOnly: boolean;
 +	private readonly authentication: boolean;
++	readonly managedOAuth: ManagedMcpOAuthOptions | undefined;
++	readonly oauthStore: McpOAuthServerStore | undefined;
++	private sessionAccessToken: string | undefined;
++	private preparingOAuth: Promise<void> | undefined;
 +	private refreshing = false;
 +	private pendingRefresh: McpClient | undefined;
  	/** Aborted by `close()`; cancels a connect in progress, including the wait between retries. */
  	private readonly shutdown = new AbortController();
  	/** Stderr of the last stdio server that failed to connect. */
-@@ -184,7 +190,9 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -184,7 +200,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		entry: McpServerEntry;
  		cwd: string;
  		createTransport: McpTransportFactory;
@@ -1527,49 +1983,114 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
 +		credentials?: McpOAuthCredentialStore;
 +		toolsOnly?: boolean;
 +		authentication?: boolean;
++		managedOAuth?: ManagedMcpOAuthOptions;
  		/** The current token of a pi provider, for servers with `auth.provider`. */
  		providerToken?: (provider: string) => Promise<string | undefined>;
  		onTools: (connection: McpServerConnection) => void;
-@@ -193,6 +201,8 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -193,6 +212,9 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		/** Receives the server's log messages (`notifications/message`). */
  		log?: McpServerLog;
  	}) {
 +		this.toolsOnly = options.toolsOnly === true;
-+		this.authentication = options.authentication !== false;
++		this.managedOAuth = options.managedOAuth;
++		this.authentication = options.authentication !== false && !this.managedOAuth;
  		this.entry = options.entry;
  		this.cwd = options.cwd;
  		this.createTransport = options.createTransport;
-@@ -200,11 +210,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -200,20 +222,36 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		this.onChange = options.onChange;
  		this.log = options.log;
  		const url = this.oauthUrl;
 -		const provider = "url" in this.entry.config ? this.entry.config.auth?.provider : undefined;
-+		const provider = this.authentication && "url" in this.entry.config ? this.entry.config.auth?.provider : undefined;
- 		this.authProvider = url
- 			? createMcpAuthProvider({
- 					serverUrl: url,
+-		this.authProvider = url
+-			? createMcpAuthProvider({
+-					serverUrl: url,
 -					store: options.credentials.forServer(this.entry.name, url),
-+					store: options.credentials!.forServer(this.entry.name, url),
- 					settings: () => this.oauthSettings(),
- 					onChallenge: (challenge) => {
- 						this.challenge = challenge;
-@@ -230,7 +240,9 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+-					settings: () => this.oauthSettings(),
+-					onChallenge: (challenge) => {
+-						this.challenge = challenge;
+-					},
+-				})
+-			: provider
+-				? // Read on every request, so the provider's refreshes apply; MCP stores no copy.
+-					{ token: async () => options.providerToken?.(provider), settled: async () => {} }
+-				: undefined;
++		const provider = this.authentication && "url" in this.entry.config ? this.entry.config.auth?.provider : undefined;
++		this.oauthStore = url
++			? options.credentials?.forServer(
++					this.entry.name,
++					url,
++					this.managedOAuth ? this.oauthSettings().clientId : undefined,
++				)
++			: undefined;
++		this.authProvider =
++			url && this.oauthStore
++				? createMcpAuthProvider({
++						serverUrl: url,
++						store: this.oauthStore,
++						settings: () => this.oauthSettings(),
++						fetch: this.managedOAuth?.fetch,
++						onChallenge: (challenge) => {
++							this.challenge = challenge;
++							if (this.managedOAuth) {
++								try {
++									checkManagedResourceMetadata(url, challenge);
++								} catch {
++									throw new McpOAuthAuthorizationRequiredError();
++								}
++							}
++						},
++					})
++				: provider
++					? // Read on every request, so the provider's refreshes apply; MCP stores no copy.
++						{ token: async () => options.providerToken?.(provider), settled: async () => {} }
++					: undefined;
+ 	}
+ 
+ 	get name(): string {
+@@ -230,12 +268,19 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  
  	/** Server URL when the server authenticates with OAuth. */
  	get oauthUrl(): string | undefined {
 -		return usesOAuth(this.entry) && "url" in this.entry.config ? this.entry.config.url : undefined;
++		if (this.managedOAuth) {
++			const config = this.entry.config;
++			return "url" in config && config.oauth?.clientId !== undefined ? config.url : undefined;
++		}
 +		return this.authentication && usesOAuth(this.entry) && "url" in this.entry.config
 +			? this.entry.config.url
 +			: undefined;
  	}
  
  	oauthSettings(): McpOAuthSettings {
-@@ -260,8 +272,25 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+ 		const oauth = "url" in this.entry.config ? this.entry.config.oauth : undefined;
+ 		if (!oauth) return {};
++		if (this.managedOAuth) return { clientId: oauth.clientId };
+ 		return {
+ 			clientId: oauth.clientId,
+ 			clientSecret:
+@@ -260,8 +305,56 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		return this.opening;
  	}
  
 -	callTool(name: string, args: Record<string, unknown>, options: McpRequestOptions): Promise<CallToolResult> {
 -		return this.withClient((client) => client.callTool(name, args, options));
++	/** Prepare a stateful OAuth session with the current access token before authorizing calls. */
++	async prepareOAuth(): Promise<void> {
++		const client = this.client;
++		if (!this.managedOAuth || !this.authProvider || !client || this.state !== "connected") return;
++		const provider = this.authProvider;
++		this.preparingOAuth ??= (async () => {
++			const accessToken = await provider.token();
++			if (this.client !== client || this.closed || accessToken === this.sessionAccessToken) return;
++			await this.dropClient(client);
++			if (!this.closed) await this.getClient();
++		})().finally(() => {
++			this.preparingOAuth = undefined;
++		});
++		await this.preparingOAuth;
++	}
++
 +	async callTool(name: string, args: Record<string, unknown>, options: McpRequestOptions): Promise<CallToolResult> {
 +		if (!this.toolsOnly) return this.withClient((client) => client.callTool(name, args, options));
 +		// Managed adapters prepare/reconnect before approval. Never silently replace that catalog
@@ -1581,18 +2102,33 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
 +		try {
 +			return await client.callTool(name, args, options);
 +		} catch (error) {
++			if (this.needsSignIn(error)) {
++				if (this.client === client) {
++					await this.dropClient(client);
++					if (!this.closed && !this.client && !this.opening) this.markNeedsAuth();
++				}
++				throw new Error(signInRequiredMessage(this.entry));
++			}
 +			if (
 +				error instanceof McpSessionExpiredError ||
 +				error instanceof McpToolResendRequiredError ||
 +				error instanceof McpProtocolError
-+			)
++			) {
++				const reconnect =
++					this.managedOAuth &&
++					this.oauthStore &&
++					error instanceof McpSessionExpiredError &&
++					this.client === client;
 +				await this.dropClient(client);
++				if (reconnect && !this.closed && !this.client && !this.opening)
++					void this.getClient().catch(() => undefined);
++			}
 +			throw error;
 +		}
  	}
  
  	readResource(uri: string, options: McpRequestOptions): Promise<ReadResourceResult> {
-@@ -350,14 +379,21 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -350,14 +443,21 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	}
  
  	private async dropClient(client: McpClient): Promise<void> {
@@ -1616,7 +2152,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  		const configured = this.entry.config.protocol;
  		let protocol: McpProtocolMode = configured ?? "auto";
  		/** Set once a stdio server was started again with the stateless revision; reported if that fails too. */
-@@ -365,7 +401,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -365,7 +465,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		for (let attempt = 0; ; ) {
  			this.stderrTail = undefined;
  			try {
@@ -1625,7 +2161,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  			} catch (error) {
  				// A stdio server that only speaks the stateless revision may exit after rejecting `initialize`
  				// (rmcp servers do), or refuse it on that process; start it once more with that revision.
-@@ -392,15 +428,24 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -392,15 +492,24 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		}
  	}
  
@@ -1653,16 +2189,48 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  			// Servers on the stateless revision send log messages only for requests that ask for them.
  			...(log ? { logLevel: "info" as const } : {}),
  		});
-@@ -412,6 +457,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -412,10 +521,34 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			closing ??= client.close().catch(() => undefined);
  			return closing;
  		};
 +		const setupTimer = this.toolsOnly ? setTimeout(() => void closeClient(), remainingMs!) : undefined;
  		this.shutdown.signal.addEventListener("abort", closeClient, { once: true });
  		let transport: McpTransport | undefined;
++		let setup = true;
++		let accessToken: string | undefined;
++		let grant: string | undefined;
  		try {
-@@ -428,7 +474,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+-			transport = this.createTransport(this.entry, this.cwd, this.authProvider);
++			const { authProvider, oauthStore } = this;
++			const provider =
++				this.managedOAuth && authProvider && oauthStore
++					? {
++							onUnauthorized: authProvider.onUnauthorized,
++							token: async () => {
++								const token = await authProvider.token();
++								const state = await oauthStore.load();
++								// A CLI sign-in or logout can replace the grant while a request waits for refresh.
++								if (!setup && !token) throw new McpOAuthAuthorizationRequiredError();
++								if (token !== state?.tokens?.access_token || (!setup && state?.oauthState !== grant))
++									throw new McpSessionExpiredError();
++								if (setup) {
++									accessToken = token;
++									grant = state?.oauthState;
++								}
++								return token;
++							},
++						}
++					: authProvider;
++			transport = this.createTransport(this.entry, this.cwd, provider);
+ 			await client.connect(transport);
+ 			client.onNotification("notifications/tools/list_changed", () => {
+ 				void this.refreshTools(client);
+@@ -426,9 +559,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+ 			const tools = client.serverCapabilities?.tools ? await client.listTools() : [];
+ 			if (this.closed) throw new Error("shut down while connecting");
  			if (client.connectionState !== "connected") throw new Error("connection closed during setup");
++			setup = false;
++			this.sessionAccessToken = accessToken;
  			this.client = client;
  			this.tools = tools;
 -			this.hasResources = client.serverCapabilities?.resources !== undefined;
@@ -1670,7 +2238,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  			this.instructions = client.instructions?.trim() || undefined;
  			this.state = "connected";
  			this.error = undefined;
-@@ -443,8 +489,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -443,8 +578,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			if (transport instanceof StdioTransport) {
  				this.stderrTail = sliceTail(transport.stderr.trim(), STDERR_TAIL_CHARS) || undefined;
  			}
@@ -1681,7 +2249,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  			this.shutdown.signal.removeEventListener("abort", closeClient);
  		}
  	}
-@@ -481,16 +529,31 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -481,16 +618,31 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		let ends = 0;
  		for (let opened = 0; current(); opened++) {
  			const openedAt = Date.now();
@@ -1716,7 +2284,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  			}
  			ends = Date.now() - openedAt > lastDelay ? 1 : ends + 1;
  			const delay = LISTEN_RETRY_DELAYS_MS[ends - 1];
-@@ -500,13 +563,27 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -500,13 +652,27 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	}
  
  	private async refreshTools(client: McpClient): Promise<void> {
@@ -1745,6 +2313,19 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..ce615a8be41cf30ef2ea88aa26359e46
  		}
  		this.changed();
  	}
+@@ -518,7 +684,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+ 		this.changed();
+ 		const client = this.client;
+ 		this.client = undefined;
+-		await Promise.all([client?.close().catch(() => undefined), this.opening?.catch(() => undefined)]);
++		await Promise.all([
++			client?.close().catch(() => undefined),
++			this.opening?.catch(() => undefined),
++			this.preparingOAuth?.catch(() => undefined),
++		]);
+ 		// A refresh the server already answered may have rotated the refresh token; exiting before the
+ 		// new tokens are saved would lose the grant.
+ 		await this.authProvider?.settled();
 diff --git a/packages/coding-agent/src/extensions/mcp/tools.ts b/packages/coding-agent/src/extensions/mcp/tools.ts
 index d25eea45fdb4926ef622c5755709eea8c1d63cfa..798326ee0083b085a58e7b2f97baa6621c3b7624 100644
 --- a/packages/coding-agent/src/extensions/mcp/tools.ts
@@ -1786,12 +2367,24 @@ index d25eea45fdb4926ef622c5755709eea8c1d63cfa..798326ee0083b085a58e7b2f97baa662
  		},
  	};
  }
+diff --git a/packages/coding-agent/src/index.ts b/packages/coding-agent/src/index.ts
+index 1963608f625ed1949d89b0f602362629d54b932c..90b029c5a005f220f71e6958b6edc639f127b688 100644
+--- a/packages/coding-agent/src/index.ts
++++ b/packages/coding-agent/src/index.ts
+@@ -417,6 +417,7 @@ export {
+ // Built-in extensions. The CLI loads them; SDK sessions add them to their extension factories.
+ export { type CodemodeExtensionOptions, createCodemodeExtension } from "./extensions/codemode/index.ts";
+ export type { CodemodeStoreEntryData, CodemodeToolDetails } from "./extensions/codemode/tool.ts";
++export { runManagedMcpOAuthCommand } from "./extensions/mcp/cli.lazy.ts";
+ export type { LoadedMcpConfig, McpExposure, McpServerConfig, McpServerEntry } from "./extensions/mcp/config.ts";
+ export { createMcpExtension, type McpExtensionOptions, type McpTransportFactory } from "./extensions/mcp/index.ts";
+ export { createToolSearchExtension } from "./extensions/tool-search/index.ts";
 diff --git a/packages/coding-agent/test/managed-mcp-codemode.test.ts b/packages/coding-agent/test/managed-mcp-codemode.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..288d0ac8254090187a8c147beb144e73ec5bf8a3
+index 0000000000000000000000000000000000000000..e5d67cd6fc6568d7ccfbc079ef21b3bf4c2b4b0e
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-mcp-codemode.test.ts
-@@ -0,0 +1,1000 @@
+@@ -0,0 +1,1002 @@
 +import {
 +	LATEST_PROTOCOL_VERSION,
 +	McpProtocolError,
@@ -1861,10 +2454,12 @@ index 0000000000000000000000000000000000000000..288d0ac8254090187a8c147beb144e73
 +			return fixture.client;
 +		});
 +		const connection = new McpServerConnection({
-+			entry,
++			entry: { ...entry, config: { ...entry.config, auth: { provider: "private" } } },
 +			cwd: process.cwd(),
 +			createTransport: transport,
 +			authentication: false,
++			managedOAuth: { fetch: () => Promise.reject(new Error("Unexpected OAuth fetch")), validateUrl: () => {} },
++			providerToken: () => Promise.reject(new Error("Unexpected model provider auth")),
 +			toolsOnly: true,
 +			onTools: () => {},
 +		});
@@ -2917,6 +3512,444 @@ index 0000000000000000000000000000000000000000..bd5fd27775210e802a87e1bceb4f0558
 +		}
 +	});
 +});
+diff --git a/packages/coding-agent/test/mcp-oauth-refresh.test.ts b/packages/coding-agent/test/mcp-oauth-refresh.test.ts
+index a4e1768e4e2402bfe6b0e60f5e22f5cd2ed5b849..fd1989ac1dc188d4030d31b586abbf22d0600ab9 100644
+--- a/packages/coding-agent/test/mcp-oauth-refresh.test.ts
++++ b/packages/coding-agent/test/mcp-oauth-refresh.test.ts
+@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
+ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
++import { StreamableHttpTransport } from "@earendil-works/pi-mcp";
+ import {
+ 	type McpOAuthServerStore,
+ 	type McpOAuthSettings,
+@@ -9,7 +10,7 @@ import {
+ 	type OAuthChallenge,
+ 	OAuthIssuerMismatchError,
+ } from "@earendil-works/pi-mcp/oauth";
+-import { afterEach, describe, expect, it } from "vitest";
++import { afterEach, describe, expect, it, vi } from "vitest";
+ import { InMemoryAuthStorageBackend } from "../src/core/auth-storage.ts";
+ import {
+ 	createMcpAuthProvider,
+@@ -17,6 +18,7 @@ import {
+ 	type McpSignInPrompt,
+ 	signInMcpServer,
+ } from "../src/extensions/mcp/oauth.ts";
++import { McpServerConnection } from "../src/extensions/mcp/runtime.ts";
+ import { startOAuthMcpServer } from "./suite/mcp-oauth-server.ts";
+ 
+ describe("MCP OAuth refresh", () => {
+@@ -26,6 +28,95 @@ describe("MCP OAuth refresh", () => {
+ 		while (cleanups.length > 0) await cleanups.pop()?.();
+ 	});
+ 
++	it("rejects cross-origin protected resource challenges before attempting sign-in", async () => {
++		const serverUrl = "https://app.invalid/mcp?tenant=a%2Fb";
++		const fetch = vi.fn(globalThis.fetch);
++		await expect(
++			signInMcpServer({
++				serverUrl,
++				store: new McpOAuthCredentialStore(new InMemoryAuthStorageBackend()).forServer(
++					"test",
++					serverUrl,
++					"managed",
++				),
++				settings: { clientId: "managed" },
++				challenge: {
++					resourceMetadataUrl: new URL("https://other.invalid/.well-known/oauth-protected-resource/mcp"),
++				},
++				prompt: { showAuthorizationUrl: () => {}, promptForRedirectUrl: async () => undefined },
++				managedOAuth: { fetch, validateUrl: () => {} },
++			}),
++		).rejects.toThrow("resource metadata must be on the server origin");
++		expect(fetch).not.toHaveBeenCalled();
++	});
++
++	it("waits for an answered rotating refresh when closing a managed connection", async () => {
++		const server = await startOAuthMcpServer();
++		cleanups.push(server.close);
++		const credentials = new McpOAuthCredentialStore(new InMemoryAuthStorageBackend());
++		const store = credentials.forServer("test", server.url, "managed");
++		let release!: () => void;
++		const gate = new Promise<void>((resolve) => {
++			release = resolve;
++		});
++		let arrived!: () => void;
++		const responseArrived = new Promise<void>((resolve) => {
++			arrived = resolve;
++		});
++		const managedOAuth = {
++			fetch: async (url: string | URL, init?: RequestInit) => {
++				const response = await fetch(url, init);
++				if (init?.body instanceof URLSearchParams && init.body.get("grant_type") === "refresh_token") {
++					arrived();
++					await gate;
++				}
++				return response;
++			},
++			validateUrl: () => {},
++		};
++		await signInMcpServer({
++			serverUrl: server.url,
++			store,
++			settings: { clientId: "managed" },
++			prompt: {
++				showAuthorizationUrl: (url) => void fetch(url),
++				promptForRedirectUrl: (signal) =>
++					new Promise((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true })),
++			},
++			managedOAuth,
++		});
++		const connection = new McpServerConnection({
++			entry: { name: "test", source: "admin", config: { url: server.url, oauth: { clientId: "managed" } } },
++			cwd: process.cwd(),
++			createTransport: (_entry, _cwd, authProvider) =>
++				new StreamableHttpTransport({ url: server.url, authProvider }),
++			credentials,
++			toolsOnly: true,
++			authentication: false,
++			managedOAuth,
++			onTools: () => {},
++		});
++		await connection.getClient();
++		server.expireAccessTokens();
++		const call = connection.callTool("whoami", {}, {}).catch(() => undefined);
++		try {
++			await responseArrived;
++			let closed = false;
++			const close = connection.close().then(() => {
++				closed = true;
++			});
++			await Promise.resolve();
++			expect(closed).toBe(false);
++			release();
++			await close;
++			await call;
++			expect((await store.load())?.tokens?.access_token).toBe("access-2");
++		} finally {
++			release();
++			await connection.close();
++		}
++	});
++
+ 	async function signedIn() {
+ 		const server = await startOAuthMcpServer();
+ 		cleanups.push(server.close);
+diff --git a/packages/coding-agent/test/mcp-oauth-store.test.ts b/packages/coding-agent/test/mcp-oauth-store.test.ts
+index e1ca939f187b46af8ea95eaa1806cdd1081fdc63..57f20a1c06c9c12f8686b2b8e75802f069667efc 100644
+--- a/packages/coding-agent/test/mcp-oauth-store.test.ts
++++ b/packages/coding-agent/test/mcp-oauth-store.test.ts
+@@ -1,3 +1,6 @@
++import { mkdtemp, rm } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
+ import { describe, expect, it } from "vitest";
+ import { InMemoryAuthStorageBackend } from "../src/core/auth-storage.ts";
+ import { McpOAuthCredentialStore } from "../src/extensions/mcp/oauth.ts";
+@@ -13,6 +16,43 @@ function storedKeys(backend: InMemoryAuthStorageBackend): string[] {
+ }
+ 
+ describe("MCP OAuth credential store", () => {
++	it("binds managed state to the configured client and deletes after a refresh in another process", async () => {
++		const dir = await mkdtemp(join(tmpdir(), "pi-managed-oauth-lock-"));
++		const backend = new InMemoryAuthStorageBackend();
++		const credentials = new McpOAuthCredentialStore(backend, dir);
++		const server = credentials.forServer("work", SERVER_URL, "client");
++		await credentials.forServer("work", SERVER_URL).save(state("unbound"));
++		expect(await server.load()).toBeUndefined();
++		await server.save(state("initial"));
++		expect(await credentials.forServer("work", SERVER_URL, "other").load()).toBeUndefined();
++		let release!: () => void;
++		const gate = new Promise<void>((resolve) => {
++			release = resolve;
++		});
++		let ready!: () => void;
++		const locked = new Promise<void>((resolve) => {
++			ready = resolve;
++		});
++		const refresh = server.withRefreshLock(async () => {
++			ready();
++			await gate;
++			await server.save(state("rotated"));
++		});
++		try {
++			await locked;
++			const other = new McpOAuthCredentialStore(backend, dir);
++			const logout = other.removeManaged("work", SERVER_URL, "client");
++			release();
++			await refresh;
++			await expect(logout).resolves.toBe(true);
++			expect(await server.load()).toBeUndefined();
++		} finally {
++			release();
++			await refresh.catch(() => undefined);
++			await rm(dir, { recursive: true, force: true });
++		}
++	});
++
+ 	// https://github.com/earendil-works/pi/issues/10252
+ 	it("keeps separate credentials for servers sharing a SERVER_URL", async () => {
+ 		const store = new McpOAuthCredentialStore(new InMemoryAuthStorageBackend());
+diff --git a/packages/coding-agent/test/suite/agent-session-mcp-oauth.test.ts b/packages/coding-agent/test/suite/agent-session-mcp-oauth.test.ts
+index 82c9c6b3348a81cc833d29a2a51e2bed0eddeca9..1a5f394d2c07054e888edf270ff23c89742a25ff 100644
+--- a/packages/coding-agent/test/suite/agent-session-mcp-oauth.test.ts
++++ b/packages/coding-agent/test/suite/agent-session-mcp-oauth.test.ts
+@@ -1,9 +1,10 @@
+-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+ import { type AddressInfo, createServer } from "node:net";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+ import type { ToolResultMessage } from "@earendil-works/pi-ai/compat";
++import type { McpFetch } from "@earendil-works/pi-mcp";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import { InMemoryAuthStorageBackend } from "../../src/core/auth-storage.ts";
+ import { emitSessionShutdownEvent } from "../../src/core/extensions/runner.ts";
+@@ -21,8 +22,14 @@ describe("AgentSession MCP OAuth", () => {
+ 		while (cleanups.length > 0) await cleanups.pop()?.();
+ 	});
+ 
+-	async function setup(browser: "follow" | "paste", oauth?: McpOAuthConfig) {
+-		const server = await startOAuthMcpServer();
++	async function setup(
++		browser: "follow" | "paste",
++		oauth?: McpOAuthConfig,
++		managed = false,
++		fetchOAuth: McpFetch = fetch,
++		lockDir?: string,
++	) {
++		const server = await startOAuthMcpServer({ bindSessionToToken: managed });
+ 		cleanups.push(server.close);
+ 		const backend = new InMemoryAuthStorageBackend();
+ 		const entry: McpServerEntry = {
+@@ -38,7 +45,18 @@ describe("AgentSession MCP OAuth", () => {
+ 			extensionFactories: [
+ 				createMcpExtension({
+ 					loadConfig: () => ({ servers: [entry], errors: [] }),
+-					credentials: new McpOAuthCredentialStore(backend),
++					credentials: new McpOAuthCredentialStore(backend, lockDir),
++					...(managed
++						? {
++								toolsOnly: true,
++								authentication: false,
++								managedOAuth: {
++									fetch: (url, init) => fetchOAuth(url, { ...init, redirect: "error" }),
++									validateUrl: () => {},
++								},
++								management: { exposures: ["direct", "hidden"], updateConfig: () => {} },
++							}
++						: {}),
+ 					openUrl: (url) => {
+ 						opened.push(new URL(url));
+ 						if (browser === "follow") {
+@@ -129,6 +147,85 @@ describe("AgentSession MCP OAuth", () => {
+ 		expect(server.log).toContain("token code");
+ 	});
+ 
++	it("prepares a token-bound session before calling and reconnects after idle expiry without replay", async () => {
++		const { harness, server, backend, notifications } = await setup("paste", { clientId: "managed" }, true);
++		await harness.session.prompt("/mcp login issues");
++		expect(notifications.at(-1)).toBe('Signed in to MCP server "issues" (1 tools).');
++		expect(server.registrations).toEqual([]);
++		expect(server.tokenRequests[0].get("client_id")).toBe("managed");
++		expect(getMessageText(await callWhoami(harness))).toBe("token access-1");
++		backend.withLock((current) => {
++			const states = JSON.parse(current ?? "{}") as Record<string, { tokensExpireAt?: number }>;
++			for (const state of Object.values(states)) state.tokensExpireAt = Date.now() - 1_000;
++			return { result: undefined, next: JSON.stringify(states) };
++		});
++		expect(getMessageText(await callWhoami(harness))).toBe("token access-2");
++		expect(server.log.slice(-3)).toEqual(["token refresh", "initialize access-2", "call access-2"]);
++
++		server.expireSessions();
++		expect((await callWhoami(harness)).isError).toBe(true);
++		await vi.waitFor(() => expect(server.log.slice(-2)).toEqual(["404 access-2", "initialize access-2"]));
++		expect(getMessageText(await callWhoami(harness))).toBe("token access-2");
++
++		server.denyScope();
++		expect((await callWhoami(harness)).isError).toBe(true);
++		const attempts = server.log.length;
++		harness.setResponses([fauxAssistantMessage("done")]);
++		await harness.session.prompt("continue");
++		expect(server.log).toHaveLength(attempts);
++		await harness.session.prompt("/mcp");
++		expect(notifications.at(-1)).toContain("needs sign-in");
++		await harness.session.prompt("/mcp logout issues");
++		expect(notifications.at(-1)).toBe('Signed out of MCP server "issues".');
++		expect(backend.withLock((current) => ({ result: current }))).not.toContain("access-2");
++	});
++
++	it("withdraws a managed OAuth catalog when the grant is revoked", async () => {
++		const { harness, server, notifications } = await setup("follow", { clientId: "managed" }, true);
++		await harness.session.prompt("/mcp login issues");
++		expect(notifications.at(-1)).toBe('Signed in to MCP server "issues" (1 tools).');
++		server.expireAccessTokens();
++		server.revokeRefreshTokens();
++		expect((await callWhoami(harness)).isError).toBe(true);
++		expect(server.log.filter((entry) => entry === "401 access-1")).toHaveLength(1);
++		expect(server.log.filter((entry) => entry.startsWith("call "))).toEqual([]);
++		await harness.session.prompt("/mcp");
++		expect(notifications.at(-1)).toContain("needs sign-in");
++	});
++
++	it("serializes browser sign-in preparation with logout", async () => {
++		const lockDir = mkdtempSync(join(tmpdir(), "pi-managed-oauth-browser-"));
++		cleanups.push(() => rmSync(lockDir, { recursive: true, force: true }));
++		const allowDiscovery = Promise.withResolvers<void>();
++		let discovering = false;
++		const { harness, server, backend } = await setup(
++			"follow",
++			{ clientId: "managed" },
++			true,
++			async (url, init) => {
++				if (new URL(url).pathname === "/.well-known/oauth-authorization-server") {
++					discovering = true;
++					await allowDiscovery.promise;
++				}
++				return fetch(url, init);
++			},
++			lockDir,
++		);
++		const credentials = new McpOAuthCredentialStore(backend, lockDir);
++		const signingIn = harness.session.prompt("/mcp login issues");
++		let logout: Promise<boolean> | undefined;
++		try {
++			await vi.waitFor(() => expect(discovering).toBe(true));
++			expect(readdirSync(lockDir)).toHaveLength(1);
++			logout = credentials.removeManaged("issues", server.url, "managed");
++		} finally {
++			allowDiscovery.resolve();
++			await Promise.allSettled([signingIn, logout]);
++		}
++		expect(await logout).toBe(true);
++		expect(await credentials.forServer("issues", server.url, "managed").load()).toBeUndefined();
++	});
++
+ 	/** Emit session_shutdown like quitting does; resolves to how long the handlers took. */
+ 	async function shutdown(harness: Harness): Promise<number> {
+ 		const start = Date.now();
+@@ -136,6 +233,38 @@ describe("AgentSession MCP OAuth", () => {
+ 		return Date.now() - start;
+ 	}
+ 
++	it("waits for a rotating refresh to save the grant during managed shutdown", async () => {
++		const finishRefresh = Promise.withResolvers<void>();
++		let refreshReceived = false;
++		const { harness, server, backend } = await setup("follow", { clientId: "managed" }, true, async (url, init) => {
++			const response = await fetch(url, init);
++			if (init?.body instanceof URLSearchParams && init.body.get("grant_type") === "refresh_token") {
++				refreshReceived = true;
++				await finishRefresh.promise;
++			}
++			return response;
++		});
++		await harness.session.prompt("/mcp login issues");
++		server.expireAccessTokens();
++		const calling = callWhoami(harness).catch(() => undefined);
++		let closing: Promise<void> | undefined;
++		let closed = false;
++		try {
++			await vi.waitFor(() => expect(refreshReceived).toBe(true));
++			closing = shutdown(harness).then(() => {
++				closed = true;
++			});
++			await vi.waitFor(() => expect(server.deletes).toEqual(["access-1"]));
++			expect(closed).toBe(false);
++		} finally {
++			finishRefresh.resolve();
++			await Promise.allSettled([calling, closing]);
++		}
++		expect(closed).toBe(true);
++		expect(backend.withLock((current) => ({ result: current }))).toContain('"access_token": "access-2"');
++		expect(server.log.filter((entry) => entry.startsWith("call "))).toEqual([]);
++	});
++
+ 	// #10565
+ 	for (const path of ["/.well-known/oauth-authorization-server", "/token"]) {
+ 		it(`cancels a sign-in waiting on ${path} when the session shuts down`, async () => {
+diff --git a/packages/coding-agent/test/suite/mcp-oauth-server.ts b/packages/coding-agent/test/suite/mcp-oauth-server.ts
+index 317d15cfc50d072eb62663384338e97e7834fd5f..af4604222df4a8a2d69075092faa235c8c5ea0d7 100644
+--- a/packages/coding-agent/test/suite/mcp-oauth-server.ts
++++ b/packages/coding-agent/test/suite/mcp-oauth-server.ts
+@@ -21,7 +21,13 @@ function json(response: ServerResponse, status: number, body: unknown, headers:
+  * accept requests and never answer them, like an unresponsive server.
+  */
+ export async function startOAuthMcpServer(
+-	options: { iss?: string; issParameter?: boolean; cimd?: boolean; redirectPath?: string } = {},
++	options: {
++		iss?: string;
++		issParameter?: boolean;
++		cimd?: boolean;
++		redirectPath?: string;
++		bindSessionToToken?: boolean;
++	} = {},
+ ) {
+ 	const log: string[] = [];
+ 	const registrations: Record<string, unknown>[] = [];
+@@ -33,6 +39,8 @@ export async function startOAuthMcpServer(
+ 	const validTokens = new Set<string>();
+ 	const refreshTokens = new Set<string>();
+ 	const challenges = new Map<string, string>();
++	const sessions = new Map<string, string>();
++	let scopeDenied = false;
+ 	let issued = 0;
+ 	let origin = "";
+ 
+@@ -61,6 +69,21 @@ export async function startOAuthMcpServer(
+ 			return;
+ 		}
+ 		const message = JSON.parse(await readBody(request)) as { id?: number; method: string; params?: unknown };
++		let session = "session-1";
++		if (options.bindSessionToToken) {
++			if (message.method === "initialize") {
++				session = `session-${sessions.size + 1}`;
++				sessions.set(session, token);
++				log.push(`initialize ${token}`);
++			} else {
++				session = String(request.headers["mcp-session-id"] ?? "");
++				if (sessions.get(session) !== token) {
++					log.push(`404 ${token}`);
++					response.writeHead(404).end();
++					return;
++				}
++			}
++		}
+ 		if (message.id === undefined) {
+ 			response.writeHead(202).end();
+ 			return;
+@@ -75,12 +98,16 @@ export async function startOAuthMcpServer(
+ 		} else if (message.method === "tools/list") {
+ 			result = { tools: [{ name: "whoami", inputSchema: { type: "object", properties: {} } }] };
+ 		} else if (message.method === "tools/call") {
++			if (scopeDenied) {
++				response.writeHead(403, { "www-authenticate": 'Bearer error="insufficient_scope", scope="broker"' }).end();
++				return;
++			}
+ 			log.push(`call ${token}`);
+ 			result = { content: [{ type: "text", text: `token ${token}` }] };
+ 		} else {
+ 			result = {};
+ 		}
+-		json(response, 200, { jsonrpc: "2.0", id: message.id, result }, { "mcp-session-id": "session-1" });
++		json(response, 200, { jsonrpc: "2.0", id: message.id, result }, { "mcp-session-id": session });
+ 	};
+ 
+ 	const handle = async (request: IncomingMessage, response: ServerResponse) => {
+@@ -175,6 +202,11 @@ export async function startOAuthMcpServer(
+ 		issueAccessToken: () => issueTokens().access_token,
+ 		/** Simulates access token expiry. */
+ 		expireAccessTokens: () => validTokens.clear(),
++		revokeRefreshTokens: () => refreshTokens.clear(),
++		expireSessions: () => sessions.clear(),
++		denyScope: () => {
++			scopeDenied = true;
++		},
+ 		close: () =>
+ 			new Promise<void>((resolve) => {
+ 				server.closeAllConnections();
 diff --git a/packages/mcp/src/client.ts b/packages/mcp/src/client.ts
 index 4fd6e2f2f7cb860881c64d44d330f5a8aafd50dc..95af45070ddd56a8ee4eb293cfe870e71a59c9aa 100644
 --- a/packages/mcp/src/client.ts
@@ -3042,6 +4075,73 @@ index 83ce1ed9802fb649d9d06303d857b24fd8c749ea..f31818c2f1c3c4b73be982e4cc6826b1
  } from "./client.ts";
  export {
  	isMcpServerOverride,
+diff --git a/packages/mcp/src/oauth/auth-provider.ts b/packages/mcp/src/oauth/auth-provider.ts
+index 91b66f170ebc1cf51cc63a2145e107fe39801924..f9d705f96a32c382fe6df4cbb32b61e1d5e71a5a 100644
+--- a/packages/mcp/src/oauth/auth-provider.ts
++++ b/packages/mcp/src/oauth/auth-provider.ts
+@@ -58,7 +58,7 @@ export function createMcpAuthProvider(
+ 	let refreshing: Promise<void> | undefined;
+ 
+ 	/** Replace `staleToken`, the access token that expired or was rejected. */
+-	const refresh = (staleToken: string | undefined, fetch: McpFetch = globalThis.fetch, challenge?: OAuthChallenge) => {
++	const refresh = (staleToken: string | undefined, fetch?: McpFetch, challenge?: OAuthChallenge) => {
+ 		refreshing ??= store
+ 			.withRefreshLock(async () => {
+ 				const state = await store.load();
+@@ -124,7 +124,7 @@ export async function refreshStoredTokens(
+ 		serverUrl: client.serverUrl,
+ 		resourceMetadataUrl: options.challenge?.resourceMetadataUrl,
+ 		authorizationServerMetadataUrl: client.settings.authServerMetadataUrl,
+-		fetch: timedFetch(options.fetch),
++		fetch: timedFetch(client.fetch ?? options.fetch),
+ 		refreshOnly: true,
+ 	});
+ }
+diff --git a/packages/mcp/src/oauth/client-settings.ts b/packages/mcp/src/oauth/client-settings.ts
+index c8b042d3ac94023eb97360a35afa0b4628ce1022..3952bb667d26baf0701b32b2d1129442c5d7568a 100644
+--- a/packages/mcp/src/oauth/client-settings.ts
++++ b/packages/mcp/src/oauth/client-settings.ts
+@@ -76,6 +76,8 @@ export interface McpOAuthClientOptions {
+ 	serverUrl: string;
+ 	store: McpOAuthServerStore;
+ 	settings: McpOAuthSettings;
++	/** Optional application-controlled network path for OAuth requests. */
++	fetch?: McpFetch;
+ 	/** `client_name` for dynamic client registration unless `settings.clientName` names another: the application. */
+ 	clientName: string;
+ 	/** Omitted: dynamic client registration only. */
+diff --git a/packages/mcp/src/oauth/sign-in.ts b/packages/mcp/src/oauth/sign-in.ts
+index ffae985ef466253c06254c3b296ab4313fe07687..cb391e22af9fc89c1ab4a4b30fa8374b392e4a8e 100644
+--- a/packages/mcp/src/oauth/sign-in.ts
++++ b/packages/mcp/src/oauth/sign-in.ts
+@@ -30,6 +30,8 @@ export interface McpSignInOptions extends McpOAuthClientOptions {
+ 	redirectUrl: string;
+ 	/** The server's challenge that asked for the sign-in; its resource metadata URL and scope apply. */
+ 	challenge?: OAuthChallenge;
++	/** Use the refresh lock while saving the browser step's pending state. */
++	lockBrowserStep?: boolean;
+ 	/**
+ 	 * Aborting stops the sign-in at once with `McpSignInCancelledError`, also while `startMcpSignIn` waits
+ 	 * for the store's refresh lock. A refresh already sent still completes and saves its tokens.
+@@ -78,7 +80,8 @@ export async function startMcpSignIn(options: McpSignInOptions): Promise<McpSign
+ 	// A refresh keeps the granted scope; a server asking for more needs the browser step.
+ 	const stepUp = options.challenge?.error === "insufficient_scope";
+ 	if (!stepUp && (await refreshBeforeSignIn(options)) === "AUTHORIZED") return { kind: "authorized" };
+-	return cancellable(options.signal, () => startBrowserStep(options, stepUp));
++	const start = () => cancellable(options.signal, () => startBrowserStep(options, stepUp));
++	return options.lockBrowserStep ? untilAborted(options.signal, options.store.withRefreshLock(start)) : start();
+ }
+ 
+ /**
+@@ -214,7 +217,7 @@ export async function completeMcpSignIn(
+ function flowOptions(options: McpSignInOptions): OAuthFlowOptions {
+ 	return {
+ 		serverUrl: options.serverUrl,
+-		fetch: timedFetch(),
++		fetch: timedFetch(options.fetch),
+ 		signal: options.signal,
+ 		resourceMetadataUrl: options.challenge?.resourceMetadataUrl,
+ 		authorizationServerMetadataUrl: options.settings.authServerMetadataUrl,
 diff --git a/packages/mcp/src/transports/stdio.ts b/packages/mcp/src/transports/stdio.ts
 index f26c118bb9803630e908b3bd4b423d648ce175e9..32dcafd578e48fc595bcb46189e2eed6ed9bf49c 100644
 --- a/packages/mcp/src/transports/stdio.ts

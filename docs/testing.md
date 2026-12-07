@@ -315,7 +315,7 @@ Linux tests do not qualify those platforms.
 
 ### Workspace modes
 
-Configuration tests qualify schema 17 with partial common values, complete
+Configuration tests qualify schema 18 with partial common values, complete
 invocation replacement, optional bounded descriptions, own-property mode lookup,
 all-mode validation and exhaustive common audit coverage. Invalid unused entries
 and disallowed modes must fail. Verify command-set ID consistency across every

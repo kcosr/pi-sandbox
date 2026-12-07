@@ -109,7 +109,7 @@ policy_file = "{root}/policy.toml"
         raw = sink.recv(40960)
         assert raw.startswith(b"<158>pi-sandbox["), raw[:80]
         return json.loads(raw[raw.index(b"{"):])
-    status, bootstrap = request("bootstrap", policy_schema=17, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
+    status, bootstrap = request("bootstrap", policy_schema=18, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
     assert status == 200 and "models_file" not in bootstrap["result"]["policy"]
     client = os.urandom(16).hex()
     def open_session(generation):
@@ -162,7 +162,7 @@ case "$1" in
    [ -x "$3/skills/review" ]
    [ -r "$3/skills/review/SKILL.md" ]
    [ ! -e "$3/reject-validation" ]
-   echo '{{"status":"valid","policy_schema":17}}' ;;
+   echo '{{"status":"valid","policy_schema":18}}' ;;
  *) exit 98 ;;
 esac
 ''')
@@ -328,7 +328,7 @@ policy_file = "{home}/missing-policy.toml"
                 end = time.monotonic() + 5
                 while True:
                     try:
-                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=17, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
+                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=18, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
                         break
                     except ConnectionRefusedError:
                         if process.poll() is not None or time.monotonic() > end:
@@ -339,7 +339,7 @@ policy_file = "{home}/missing-policy.toml"
                 for path in (home / "policy.toml", home / "models.json", home / "rules/users.d/alice.toml"):
                     os.chown(path, 0, 0)
                     try:
-                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=17, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
+                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=18, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
                         assert status == 503 and response["error"]["code"] == "configuration_unavailable", response
                     finally:
                         os.chown(path, owner, owner)

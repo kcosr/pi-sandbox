@@ -169,6 +169,11 @@ try {
       removeMember("McpExtensionOptions", "toolsOnly"),
     ],
     [
+      "missing managed MCP OAuth network option",
+      "extensions/mcp/index.d.ts",
+      removeMember("McpExtensionOptions", "managedOAuth"),
+    ],
+    [
       "missing nested MCP management hook",
       "extensions/mcp/index.d.ts",
       removeMember("McpManagementOptions", "updateConfig"),

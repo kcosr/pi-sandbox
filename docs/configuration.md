@@ -58,7 +58,7 @@ into this release. An empty table selects none. Each selected extension parses
 its own strict configuration. Runtime paths, user/project extensions, and
 uncompiled extension identifiers are rejected.
 
-Configuration uses main schema 17 and is limited to 1 MiB of UTF-8 source,
+Configuration uses main schema 18 and is limited to 1 MiB of UTF-8 source,
 including when audit is disabled. Configuration is strict: unsupported versions, missing effective tool policies, unknown
 fields, unknown tools, invalid values, duplicate TOML keys, and missing,
 unreadable, or invalid configuration and model files are errors. Startup fails
@@ -137,7 +137,7 @@ user's agent directory. `--no-skills` removes discovered skills, while explicit
 flag or user/group policy override. `/reload` refreshes contents and preferences;
 restart the application after changing the administrative root list.
 
-This optional field is supported by schema 17. Older incompatible schemas are rejected.
+This optional field is supported by schema 18. Older incompatible schemas are rejected.
 
 ### File-backed Pi environment values
 
@@ -316,7 +316,7 @@ conversation in a new process resolves current policy again.
 ## Complete example
 
 ```toml
-config_version = 17
+config_version = 18
 models_file = "/etc/pi-sandbox/models.json"
 
 [codemode]
@@ -496,7 +496,7 @@ for ordinary Pi and SDK hosts; managed Pi retains background completion and does
 not expose that option in administrative TOML.
 The standalone-only `forwardActivity` option also defaults off; managed Pi does
 not forward child activity or expose that option in administrative TOML.
-The optional table uses main schema 17; service rules use version 12. Child
+The optional table uses main schema 18; service rules use version 12. Child
 provenance uses service protocol 1 and audit record schema 7.
 
 ## Code mode and MCP servers
@@ -563,8 +563,8 @@ worker actually exits. This does not cap ordinary parallel Bash or file-tool
 calls.
 
 The required `[mcp.servers]` table is empty by default. Only this main policy can
-define servers; user/project MCP files cannot supply connections or permissions,
-and the MCP management CLI is disabled. Server IDs match `[a-z][a-z0-9_]{0,31}`. Each server
+define servers. User and project MCP files cannot supply connections or permissions.
+Server IDs match `[a-z][a-z0-9_]{0,31}`. Each server
 requires `enabled`, `transport`, `exposure`, and complete `default_policy`. Optional
 `timeout_ms` defaults to 60000 (range 1000–3600000). Disabled servers still validate
 structurally but do not resolve their credential references or identity, check
@@ -603,9 +603,9 @@ audit = false
 `exposure = "direct"` exposes tools to ordinary calls and code mode;
 `exposure = "codemode"` exposes them only through code mode and requires that
 feature available. These are administrative presentation defaults. The stock
-`/mcp` TUI lists only administrator-enabled, available servers and allows reconnect,
-enable/disable, and `direct`, `hidden`, or available `codemode` exposure. It cannot
-add servers, edit connections, or sign in. Enabled/exposure choices are remembered
+`/mcp` TUI lists administrator-enabled servers and allows reconnect, enable/disable,
+`direct`, `hidden`, or available `codemode` exposure, and sign-in/out for
+servers configured for OAuth. Enabled/exposure choices are remembered
 across launches in the user agent directory's `mcp.json`, along with the stock
 `autoEnableCodemode` preference. Only these presentation fields are honored;
 connection fields, unknown servers, and project MCP files remain inert. A saved
@@ -632,7 +632,30 @@ combined with an `Authorization` entry in either header map, regardless of case;
 other headers can still be configured. The generated header counts toward the
 same per-value and combined byte limits. Transport-controlled headers and
 CR/LF are rejected, and literal/referenced destinations must be disjoint without
-regard to case. Redirects and browser OAuth are unsupported.
+regard to case. HTTP requests reject redirects.
+
+Opt into OAuth by adding a table to a configured HTTP server:
+
+```toml
+[mcp.servers.broker.oauth]
+client_id = "pi-sandbox"
+```
+
+`client_id` is a literal public client ID, 1 to 512 bytes, with no whitespace
+or control characters. Use the registered ID or the exact registered client
+URL. OAuth conflicts with `bearer_token_from_env` and with either
+`Authorization` header mapping, regardless of case. Account rules and project
+files cannot select OAuth or change its settings.
+
+Use `/mcp` or `pi-sandbox mcp login broker` to sign in. Pi uses a browser and
+a loopback callback. For SSH, paste the full callback URL into Pi's sign-in
+prompt. Configure the Broker app to accept Pi's variable-port
+`http://127.0.0.1/callback` return, for example by leaving the public app's
+`redirect_uris` unpinned. A successful in-session sign-in reconnects the
+server immediately. Pi saves the grant in the invoking user's agent directory
+as `mcp-auth.json`. `/mcp` sign-out and `pi-sandbox mcp logout broker` delete
+the local grant. The CLI honors the managed source, effective server enablement,
+and `--agent-dir`. It accepts only login and logout.
 
 A stdio server instead requires an absolute normalized `command`; optional `args`
 is literal argv. `env` supplies explicit values and `env_from_env` maps destination
@@ -655,8 +678,8 @@ per-user mapped credentials. The environment snapshot is fixed at process startu
 policy or credential changes require a restart. Missing or invalid resolved
 credentials disable only the affected server and produce a sanitized status.
 
-The initial MCP integration exposes tools only. Resources, prompts, server-driven
-sampling/elicitation, browser authorization, and user-added servers are unavailable.
+The managed MCP integration exposes tools only. Resources, prompts, server-driven
+sampling/elicitation, and user-added servers are unavailable.
 Configuration is bounded to 32 servers, 256 ordered rules per server, 64 entries
 per map, 16 KiB per resolved value, 64 KiB combined headers/environment per server,
 128 command/argv entries and 64 KiB combined, and 256 KiB administrative MCP
@@ -777,8 +800,7 @@ hidden directory.
 ### Denied paths (Seatbelt)
 
 Seatbelt is the macOS packaged default. Start with
-`config/default/config.seatbelt.toml`, or use these fields in a complete schema-15
-configuration:
+`config/default/config.seatbelt.toml`, or use these fields in a complete policy:
 
 ```toml
 [execution]
@@ -793,7 +815,7 @@ hidden_paths = []
 denied_paths = ["~/.ssh"]
 ```
 
-`denied_paths` is required in every schema-15 configuration and must be empty
+`denied_paths` is required in every configuration and must be empty
 for Bubblewrap and direct execution. Seatbelt requires empty `hidden_paths`.
 It accepts up to 63 unique normalized file or directory paths, with the same account
 macros and home expansion as hidden paths. Existing targets must be canonical
@@ -997,7 +1019,7 @@ boundary; fatal worker/transport failure may abort the executor. Direct and
 Seatbelt cleanup is best effort. Seatbelt survivors retain their original grants
 after close or owner death; no watcher, helper or grant revocation is provided.
 
-The removed `process_lifetime` field is rejected by managed schema 17. There is
+The removed `process_lifetime` field is rejected by managed schema 18. There is
 one lifecycle contract rather than separate command and sandbox modes.
 
 ## Compiled extensions
@@ -1292,7 +1314,7 @@ command with an unlisted option, is unclassified and uses the main policy.
 
 ### Class policy validation
 
-The table is an additive optional field of configuration schema 17. It accepts
+The table is an additive optional field of configuration schema 18. It accepts
 exactly `mode` (`allow`, `ask` or `deny`) and `session_grant` (`never` or
 `offer`). Availability remains tool-level: `disabled` is not a class mode, and
 Logging stays in common `audit.tools.bash`. Each violation is reported in the ordinary
@@ -1716,7 +1738,7 @@ scope. Restart after changing definitions.
 audit records use `command_class = "configured_command"` and the matching
 `command_set_ids`; `known_read_only_version` still identifies the built-in registry,
 not a safety certification of custom utilities. Service protocol version 1 uses
-record schema 7; main policy is schema 17 and service rules are version 12.
+record schema 7; main policy is schema 18 and service rules are version 12.
 
 An administrator must review the executable's behavior, plugins, configuration,
 response-file syntax and environment dependencies. Configured value-taking options

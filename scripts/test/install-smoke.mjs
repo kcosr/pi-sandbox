@@ -229,7 +229,7 @@ try {
   const oldSchemaConfig = path.join(oldSchemaRoot, "etc/pi-sandbox/config.toml");
   const oldSchemaBinary = path.join(oldSchemaRoot, "usr/libexec/pi-sandbox/pi-sandbox");
   const retainedBinary = `${await readFile(oldSchemaBinary, "utf8")}# retained binary marker\n`;
-  const retainedPolicy = configContents("1").replace("config_version = 17", "config_version = 14");
+  const retainedPolicy = configContents("1").replace("config_version = 18", "config_version = 14");
   await writeFile(oldSchemaBinary, retainedBinary);
   await writeFile(oldSchemaConfig, retainedPolicy);
   const oldSchemaFailure = assertRunFails(path.join(release2, "install.sh"), [], {
@@ -237,7 +237,7 @@ try {
   });
   assertIncludes(
     oldSchemaFailure.stderr,
-    "config.config_version must be the integer 17",
+    "config.config_version must be the integer 18",
     "old schema diagnostic",
   );
   assertEqual(
@@ -372,7 +372,7 @@ while [ "$#" -gt 0 ]; do
 done
 config="$root/etc/pi-sandbox/config.toml"
 ${skillCandidateFixture("/usr/libexec/pi-sandbox")}
-grep -q '^config_version = 17$' "$config" || { echo 'config.config_version must be the integer 17' >&2; exit 1; }
+grep -q '^config_version = 18$' "$config" || { echo 'config.config_version must be the integer 18' >&2; exit 1; }
 grep -q '^# valid = true$' "$config"
 models_path=$(awk -F '"' '/^models_file = "/ { print $2; exit }' "$config")
 [ -n "$models_path" ]

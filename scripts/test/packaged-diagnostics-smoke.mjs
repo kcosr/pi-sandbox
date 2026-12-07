@@ -23,6 +23,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parse as parseToml, stringify as stringifyToml } from "@iarna/toml";
 
 import { testManagedMcpCodemode } from "./mcp-codemode-smoke.mjs";
+import { testManagedMcpOAuthCli } from "./mcp-oauth-smoke.mjs";
 import { testLocalProcessLifetime } from "./local-processes-smoke.mjs";
 import { testSharedSkills } from "./skills-smoke.mjs";
 import { testManagedSubagents } from "./subagents-smoke.mjs";
@@ -133,6 +134,7 @@ try {
   const fdStub = join(testBin, "fd");
   await writeFile(fdStub, "#!/bin/sh\nexit 0\n");
   await chmod(fdStub, 0o755);
+  await writeFile(join(testBin, "xdg-open"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 
   const environment = {
     ...process.env,
@@ -392,6 +394,13 @@ try {
     userState,
     username: accountRecord[0],
     uid: process.geteuid(),
+  });
+  await testManagedMcpOAuthCli({
+    launch: launchManaged,
+    configPath: releaseManifest.layout.configuration.allowConfigOverride
+      ? overridePath
+      : join(defaultsDirectory, "config.toml"),
+    workspace,
   });
   await testWorkspaceModes({
     launch: launchManaged,

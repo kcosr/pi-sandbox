@@ -350,7 +350,7 @@ export async function runAdministrativeCommand(
           throw new Error(`Compiled Bubblewrap lacks required capability ${option}`);
     }
     process.stdout.write(
-      `${JSON.stringify({ status: "valid", policy_schema: 17, platform: process.platform, revision: result.provenance.source === "service" ? result.provenance.revision : undefined })}\n`,
+      `${JSON.stringify({ status: "valid", policy_schema: 18, platform: process.platform, revision: result.provenance.source === "service" ? result.provenance.revision : undefined })}\n`,
     );
     return true;
   }
@@ -373,7 +373,7 @@ export async function runAdministrativeCommand(
     await validateManagedModelConfiguration(snapshot.models);
     await validateCandidateSkills(config.skills.directories, candidate, false);
     process.stdout.write(
-      `${JSON.stringify({ status: "valid", policy_schema: 17, platform: process.platform, revision: result.policy_revision })}\n`,
+      `${JSON.stringify({ status: "valid", policy_schema: 18, platform: process.platform, revision: result.policy_revision })}\n`,
     );
     return true;
   }
