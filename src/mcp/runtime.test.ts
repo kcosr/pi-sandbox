@@ -317,7 +317,10 @@ describe("managed MCP admission", () => {
     const source = item();
     const [tool] = runtime.adaptTools("docs", [source], connection);
     expect(tool!.exposure).toBe(mode === "disabled" ? "hidden" : "direct");
-    await expect(invoke(tool!)).rejects.toThrow("denied");
+    expect(runtime.resolveSubject(mcpSubject("docs", "search"))?.policy.mode).toBe(mode);
+    await expect(invoke(tool!)).rejects.toThrow(
+      mode === "disabled" ? "MCP tool denied: disabled" : "MCP tool denied: policy_denied",
+    );
     expect(source.execute).not.toHaveBeenCalled();
   });
   it("asks per raw tool and never grants an entire matching wildcard", async () => {
@@ -438,6 +441,7 @@ describe("managed MCP admission", () => {
         context(select),
       );
       if (expected === "hidden") {
+        expect(runtime.resolveSubject(mcpSubject("docs", "search"))).toBeUndefined();
         await expect(call).rejects.toThrow("changed or unavailable");
         expect(select).not.toHaveBeenCalled();
         expect(source.execute).not.toHaveBeenCalled();

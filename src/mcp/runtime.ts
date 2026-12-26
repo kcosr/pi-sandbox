@@ -90,6 +90,8 @@ interface Admission {
   readonly hash: string;
   readonly policy: ToolPolicy;
   readonly rule: string;
+  /** Exposure before policy hides disabled tools from the registry. */
+  readonly exposure: NonNullable<ToolDefinition["exposure"]>;
   readonly definition: ToolDefinition;
   readonly connection: McpConnection;
   live: boolean;
@@ -414,7 +416,7 @@ export class ManagedMcpRuntime {
           .digest("hex");
         const old = this.admissions.get(subject);
         const revision = old?.live && old.hash === hash ? old.revision : String(++this.sequence);
-        const base = { ...item.definition, parameters, exposure };
+        const base = { ...item.definition, parameters };
         const admission: Admission = {
           server,
           rawName: raw,
@@ -423,6 +425,7 @@ export class ManagedMcpRuntime {
           hash,
           policy,
           rule,
+          exposure,
           definition: base,
           connection,
           live: true,
@@ -494,7 +497,7 @@ export class ManagedMcpRuntime {
       this.servers.get(admission.server)?.enabled === true &&
       this.servers.get(admission.server)?.exposure !== "hidden" &&
       latest?.live === true &&
-      admission.definition.exposure !== "hidden" &&
+      latest.exposure !== "hidden" &&
       latest.revision === admission.revision &&
       admission.connection.state === "connected" &&
       this.options.selected(admission.definition.name)
