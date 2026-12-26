@@ -36,8 +36,7 @@ function renderPath(value: unknown, tool: PathTool, theme: Theme): string {
   const text = theme.fg("accent", inlineText(path));
   // A row may belong to an old session whose executor home no longer exists. Never resolve a
   // historical ~ against the current executor, or Pi's host home, merely to draw its header.
-  const executionPath = path.startsWith("@") ? path.slice(1) : path;
-  if (executionPath === "~" || executionPath.startsWith("~/")) {
+  if (path === "~" || path.startsWith("~/")) {
     return `${text}${theme.fg("muted", " (tool home)")}`;
   }
   // Retain the stock file links for explicit absolute read/write/ls paths. Relative paths and

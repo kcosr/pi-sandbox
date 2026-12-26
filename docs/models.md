@@ -90,7 +90,10 @@ values may be literal strings or `$VARIABLE` references to the captured,
 expanded `environment.pi` map. Ambient shell variables never repair a missing
 key or header, and later `process.env` changes do not alter the snapshot.
 Command expressions beginning with `!` are rejected in provider keys, provider
-headers, model headers and `modelOverrides` headers, including unused entries.
+headers, model headers and all override headers, including unused entries in
+`modelOverrides`, `imageModelOverrides` and `classifierModelOverrides`. The latter
+two cannot enable image generation or classification. Compatible chat models
+can still accept images as input.
 Resolved bytes are opaque and are never interpolated or executed again.
 
 Header-only authentication requires a configured `Authorization` header. Other

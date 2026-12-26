@@ -55,7 +55,7 @@ function setup(
   overrides: Partial<McpServerConfig> = {},
   selected: (name: string) => boolean = () => true,
   preferences?: ManagedMcpPreferences,
-  autoEnableCodemode = false,
+  autoEnableCodemode = overrides.exposure === "codemode",
   auditor?: ToolAuditor,
 ) {
   const connection = {
@@ -395,6 +395,60 @@ describe("managed MCP admission", () => {
     await expect(invoke(tool!)).rejects.toThrow("changed or unavailable");
     expect(source.execute).not.toHaveBeenCalled();
   });
+  it.each([
+    { codemode: true, selected: true, expected: "codemode" },
+    { codemode: false, selected: true, expected: "hidden" },
+    { codemode: true, selected: false, expected: "hidden" },
+  ])(
+    "keeps demoted direct tools behind Code Mode ($expected)",
+    async ({ codemode, selected, expected }) => {
+      const submit = vi.fn(() => Promise.resolve());
+      const auditor = new ToolAuditor(createTestAuditClient(submit), "/work", "/home/test");
+      const { runtime, connection } = setup(
+        { defaultPolicy: { ...allow, mode: "ask", audit: true } },
+        () => selected,
+        undefined,
+        codemode,
+        auditor,
+      );
+      const source = item();
+      const [tool] = runtime.adaptTools(
+        "docs",
+        [
+          {
+            tool: {
+              name: "search",
+              inputSchema: {
+                type: "object",
+                properties: { $vectorSearch: { type: "string" } },
+              },
+            },
+            definition: { ...source.definition, exposure: "codemode" },
+          },
+        ],
+        connection,
+      );
+      expect(tool!.exposure).toBe(expected);
+      const select = vi.fn(() => Promise.resolve("Allow once"));
+      const call = tool!.execute(
+        "call",
+        { $vectorSearch: "find" },
+        undefined,
+        undefined,
+        context(select),
+      );
+      if (expected === "hidden") {
+        await expect(call).rejects.toThrow("changed or unavailable");
+        expect(select).not.toHaveBeenCalled();
+        expect(source.execute).not.toHaveBeenCalled();
+      } else {
+        await call;
+        expect(select).toHaveBeenCalledOnce();
+        expect(source.execute).toHaveBeenCalledOnce();
+        expect(submit).toHaveBeenCalledWith(expect.objectContaining({ mcp_tool: "search" }));
+      }
+    },
+  );
   it("marks code-mode exposure deferred and uses ordered original-name rules", () => {
     const { runtime, connection } = setup({
       exposure: "codemode",

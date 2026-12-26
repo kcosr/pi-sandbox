@@ -28,7 +28,7 @@ impl Error {
             "authentication_required" => "Service authentication is required",
             "admission_denied" => "Request is not admitted for this listener or audit session",
             "incompatible_client" => {
-                "Requires service API 1, policy schema 18, model schema pi-1.8.0 and the listener platform; contact the administrator for a matching distribution"
+                "Requires service API 1, policy schema 18, model schema pi-1.11.0 and the listener platform; contact the administrator for a matching distribution"
             }
             "audit_disabled" => "This listener does not admit new audit sessions",
             "unknown_audit_session" => "Audit session is no longer available",
@@ -200,7 +200,7 @@ impl Request {
                     return Err(Error("request_too_large"));
                 }
                 if *policy_schema != 18
-                    || model_schema != "pi-1.8.0"
+                    || model_schema != "pi-1.11.0"
                     || !["linux", "darwin"].contains(&client.platform.as_str())
                     || !["x64", "arm64"].contains(&client.architecture.as_str())
                 {
@@ -419,11 +419,11 @@ mod tests {
                 "request_id": "1".repeat(32),
                 "operation": operation,
                 "policy_schema": 18,
-                "model_schema": "pi-1.8.0",
+                "model_schema": "pi-1.11.0",
                 "client": { "platform": "linux", "architecture": "x64", "application_version": "test", "build_id": "test" }
             });
             assert!(Request::parse(&serde_json::to_vec(&value).unwrap()).is_ok());
-            for old_or_unknown in ["pi-1.5.0", "pi-1.7.0", "pi-1.9.0"] {
+            for old_or_unknown in ["pi-1.5.0", "pi-1.7.0", "pi-1.8.0", "pi-1.9.0", "pi-1.12.0"] {
                 value["model_schema"] = old_or_unknown.into();
                 assert!(matches!(
                     Request::parse(&serde_json::to_vec(&value).unwrap()),

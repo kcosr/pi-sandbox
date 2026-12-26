@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 
 import {
   DEFAULT_MAX_BYTES,
@@ -33,7 +33,6 @@ const SEARCH_TRANSFER_LIMIT = 64 * 1024 * 1024;
 const POSIX_PATH_MAX_BYTES = 4096;
 const POSIX_NAME_MAX_BYTES = 255;
 const SANDBOX_HOME = "/run/pi-sandbox/home";
-const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu;
 const mutationQueues = new Map<string, Promise<void>>();
 const CANONICAL_COMMANDS: Readonly<Record<string, ToolCommandName>> = Object.freeze({
   "/bin/bash": "bash",
@@ -67,12 +66,11 @@ export interface ReadToolResult {
   readonly details: { readonly truncation?: TruncationResult } | undefined;
 }
 
+/** Approval, audit, mutation ordering and execution must agree on one literal target. */
 export function normalizeSandboxPath(cwd: string, path: string, home = SANDBOX_HOME): string {
-  let normalized = path.replace(UNICODE_SPACES, " ");
-  if (normalized.startsWith("@")) normalized = normalized.slice(1);
-  if (normalized === "~") normalized = home;
-  else if (normalized.startsWith("~/")) normalized = resolve(home, normalized.slice(2));
-  return isAbsolute(normalized) ? resolve(normalized) : resolve(cwd, normalized);
+  if (path === "~") return resolve(home);
+  if (path.startsWith("~/")) return resolve(home, path.slice(2));
+  return resolve(cwd, path);
 }
 
 async function withMutationQueue<T>(path: string, operation: () => Promise<T>): Promise<T> {

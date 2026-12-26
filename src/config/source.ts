@@ -12,6 +12,7 @@ import type { ManagedExtensionCatalog } from "../managed-extensions/catalog.js";
 import type { ConfigurationSource } from "../service/endpoint.js";
 import { freezeJson, isRecord, parseStrictJson } from "../service/json.js";
 import { readBoundedUtf8File } from "../service/files.js";
+import { MODEL_SCHEMA, POLICY_SCHEMA } from "../service/protocol.js";
 import type {
   BootstrapResult,
   ClientMetadata,
@@ -95,8 +96,8 @@ export async function inspectAdministrativePolicy(
   if (options.configPath !== undefined)
     throw new Error("Service builds do not permit local configuration");
   const result = await serviceFor(options).request("policy_inspect", {
-    policy_schema: 18,
-    model_schema: "pi-1.8.0",
+    policy_schema: POLICY_SCHEMA,
+    model_schema: MODEL_SCHEMA,
     client: options.client,
   });
   const policy = parseSourcePolicy(result.policy, "service policy", options.catalog);
@@ -131,8 +132,8 @@ export async function loadAdministrativeSnapshot(
   if (options.configPath !== undefined)
     throw new Error("Service builds do not permit local configuration");
   const result = await serviceFor(options).request("bootstrap", {
-    policy_schema: 18,
-    model_schema: "pi-1.8.0",
+    policy_schema: POLICY_SCHEMA,
+    model_schema: MODEL_SCHEMA,
     client: options.client,
   });
   const snapshot = validateBootstrapResult(result, options.catalog);

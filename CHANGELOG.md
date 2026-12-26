@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Upgrade Pi and all three reusable extension targets to 1.11.0. Upgrade
+  service-configured clients and the daemon together for the `pi-1.11.0`
+  model schema. Policy schema 18 is unchanged.
+
+### Changed
+
+- Keep MCP tools with incompatible parameter names out of model declarations.
+  Code Mode can call them under the existing approval and audit policy.
+- Preserve literal leading `@` and Unicode spaces in file tool paths.
+
 ## 0.15.1 - 2026-12-07
 
 ### Added

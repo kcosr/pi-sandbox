@@ -194,8 +194,8 @@ Use `install.sh --replace-config` only when intentionally replacing local defaul
 Service-profile client packages contain no local policy or model defaults.
 See [installation and operation](docs/installation.md).
 
-Pi Sandbox has its own release version. A clean checkout at `v0.15.1` uses Pi
-`1.8.0` and shows `1.8.0+ps.0.15.1` in `pi-sandbox --version` and the TUI header.
+Pi Sandbox has its own release version. This branch pins Pi `1.11.0`.
+`pi-sandbox --version` and the TUI header show both versions.
 Development builds add source identity. See [versions and releases](docs/releases.md)
 for the independent version numbers and source-only GitHub release process.
 
@@ -299,7 +299,7 @@ Pi Sandbox builds on several open-source projects:
 Pi Sandbox incorporates a pinned, minimally modified build of
 [Pi](https://github.com/earendil-works/pi), Copyright (c) 2025 Mario Zechner,
 distributed under the
-[MIT License](https://github.com/earendil-works/pi/blob/v1.8.0/LICENSE). The
+[MIT License](https://github.com/earendil-works/pi/blob/v1.11.0/LICENSE). The
 exact upstream version, commit, and source archive are recorded in
 [`pi-source.lock.json`](pi-source.lock.json); Pi Sandbox's changes to that source
 are maintained in [`patches/pi`](patches/pi/).

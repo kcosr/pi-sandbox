@@ -62,6 +62,32 @@ describe("typed tools through direct execution", () => {
     expect(matches.content[0].text).toContain("nested/example.txt:2:gamma");
   });
 
+  it("never falls back to or mutates lookalike file and directory names", async () => {
+    const root = "@types/a\u202Fname";
+    const path = `${root}/literal.txt`;
+    const lookalikes = ["@types/a name", "types/a\u202Fname", "types/a name"];
+    for (const directory of lookalikes) {
+      await mkdir(join(cwd, directory), { recursive: true });
+      await writeFile(join(cwd, directory, "literal.txt"), "other\n");
+    }
+    await expect(executeRead(executor, { path }, cwd)).rejects.toThrow(/test exited with code 1/);
+
+    await executeWrite(executor, { path, content: "before\n" }, cwd);
+    await executeEdit(executor, { path, edits: [{ oldText: "before", newText: "after" }] }, cwd);
+    for (const directory of lookalikes) {
+      expect(await readFile(join(cwd, directory, "literal.txt"), "utf8")).toBe("other\n");
+    }
+    expect(await readFile(join(cwd, path), "utf8")).toBe("after\n");
+    const read = await executeRead(executor, { path }, cwd);
+    expect(read.content[0]).toMatchObject({ type: "text", text: "after\n" });
+    const listing = await executeLs(executor, { path: "@types" }, cwd);
+    expect(listing.content[0].text).toContain("a\u202Fname/");
+    const found = await executeFind(executor, { path: "@types", pattern: "*.txt" }, cwd);
+    expect(found.content[0].text).toContain("a\u202Fname/literal.txt");
+    const matches = await executeGrep(executor, { path: root, pattern: "after" }, cwd);
+    expect(matches.content[0].text).toContain("literal.txt:1:after");
+  });
+
   it("resolves tilde paths against the real direct-execution home", async () => {
     await executeWrite(executor, { path: "~/home.txt", content: "home\n" }, cwd);
     expect(await readFile(join(cwd, "home.txt"), "utf8")).toBe("home\n");

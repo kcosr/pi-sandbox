@@ -4,7 +4,7 @@
 
 Shared package unit tests run with `npm run test:unit`. `npm run test:extension`
 builds and inspects all three extension tarballs, checks their emitted JS/declaration imports,
-and starts stock Pi 1.8.0 against independently extracted artifacts. Sandbox is
+and starts stock Pi 1.11.0 against independently extracted artifacts. Sandbox is
 installed without Git or permissions; Git is installed alone and with sandbox.
 Subagents are installed independently of both other extensions.
 No workspace package links are admitted. Provenance includes Git's bundled runner.
@@ -115,7 +115,7 @@ env -u NODE_ENV npm run verify:release
 To use a previously downloaded pinned Pi source archive, pass it through:
 
 ```sh
-env -u NODE_ENV npm run verify:release -- --pi-source-archive /path/to/pi-1.8.0-source.tar.gz
+env -u NODE_ENV npm run verify:release -- --pi-source-archive /path/to/pi-1.11.0-source.tar.gz
 ```
 
 The verifier runs formatting, lint, type checking, Rust service checks, unit,
@@ -552,7 +552,7 @@ the absence of runtime extension loading, bundled Bubblewrap input digest,
 architecture, version, required options, license packaging, installer mode, and
 release-manifest consistency.
 They verify the `pi-source.lock.json` source-archive checksum, apply
-the patch series to a clean temporary Pi 1.8.0 tree, check production adapter types
+the patch series to a clean temporary Pi 1.11.0 tree, check production adapter types
 against the resulting declarations, and run relevant upstream Pi tests. The contract
 check verifies option keys and callback compatibility, including nested settings;
 negative controls remove or alter declarations in disposable copies to prove it
@@ -579,7 +579,7 @@ Stateless MCP tests prove one-send failures, catalog withdrawal after subscripti
 termination, and one total setup deadline across a delayed fallback/restart.
 Terminal-loss tests abort pending save confirmation, avoid terminal writes, await
 cleanup and preserve exit status 129. Service protocol tests admit only the exact
-Pi 1.8 model-schema marker for bootstrap and policy inspection.
+Pi 1.11 model-schema marker for bootstrap and policy inspection.
 Release checks also prove the configured-only compatible catalog across refreshes,
 build and inspect the static
 Rust service, and inspect the final Bun application and release archive. The

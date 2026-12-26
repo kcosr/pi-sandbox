@@ -1,6 +1,6 @@
 Subject: Authoritative model catalogs, captured authentication and credential commands
 
-Base: Pi v1.8.0 (867444aa64f64a5dd69efe74a620530fa5fd37ea)
+Base: Pi v1.11.0 (968e93846beaa5c881d32ed95dd8b7be072e323f)
 Contract: specs/pi-integration.md
 
 diff --git a/packages/ai/src/api/authoritative-client-options.ts b/packages/ai/src/api/authoritative-client-options.ts
@@ -204,7 +204,7 @@ index dfeb0300ee4d91e264f02cd6ff0066aacba7735d..791af6c1cae5f639df6a7b5d67e67bc8
  
  	if (overrides?.apiKey !== undefined && provider.auth.apiKey) {
 diff --git a/packages/ai/src/auth/types.ts b/packages/ai/src/auth/types.ts
-index 86a926809b1e61e658ebc6fdbcffe54cdef3be13..291da19c00f54b1b691ec09f0cceb9ea555aec83 100644
+index f652655922f0539f6dc87184446c7fbb533e143c..afdad8760e8d1e9f8ec4d38a970767f9be5ad9f6 100644
 --- a/packages/ai/src/auth/types.ts
 +++ b/packages/ai/src/auth/types.ts
 @@ -98,6 +98,9 @@ export interface AuthContext {
@@ -490,10 +490,10 @@ index 324b679cede67d8a493ae6e5de500e50133bec6c..1ff0fcc827c7e16cc0de91cc289267db
  		}
 diff --git a/packages/coding-agent/src/core/authoritative-auth.ts b/packages/coding-agent/src/core/authoritative-auth.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..b475f1d5e6039850dd507b2aa923987780035285
+index 0000000000000000000000000000000000000000..927d78260f6867f5075eef5874867e2b9b6c4e8f
 --- /dev/null
 +++ b/packages/coding-agent/src/core/authoritative-auth.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,54 @@
 +import type { CredentialStore } from "@earendil-works/pi-ai";
 +import type { ModelConfig } from "./model-config.ts";
 +import { isCommandConfigValue, resolveHeadersOrThrow } from "./resolve-config-value.ts";
@@ -505,14 +505,17 @@ index 0000000000000000000000000000000000000000..b475f1d5e6039850dd507b2aa9239877
 +
 +export function validateAuthoritativeCatalog(config: ModelConfig): void {
 +	if (config.getError()) throw new Error(config.getError());
++	const headerValues = (model: { headers?: Record<string, string> }) => Object.values(model.headers ?? {});
 +	for (const id of config.getProviderIds()) {
 +		const provider = config.getProvider(id)!;
 +		if (provider.oauth !== undefined) throw new Error(`Provider ${id}: native OAuth is not permitted`);
 +		const values = [
 +			provider.apiKey,
-+			...Object.values(provider.headers ?? {}),
-+			...(provider.models ?? []).flatMap((model) => Object.values(model.headers ?? {})),
-+			...Object.values(provider.modelOverrides ?? {}).flatMap((model) => Object.values(model.headers ?? {})),
++			...headerValues(provider),
++			...(provider.models ?? []).flatMap(headerValues),
++			...Object.values(provider.modelOverrides ?? {}).flatMap(headerValues),
++			...Object.values(provider.imageModelOverrides ?? {}).flatMap(headerValues),
++			...Object.values(provider.classifierModelOverrides ?? {}).flatMap(headerValues),
 +		];
 +		if (values.some((value) => value !== undefined && isCommandConfigValue(value))) {
 +			throw new Error(`Provider ${id}: command expressions are not permitted in model configuration`);
@@ -546,18 +549,18 @@ index 0000000000000000000000000000000000000000..b475f1d5e6039850dd507b2aa9239877
 +	};
 +}
 diff --git a/packages/coding-agent/src/core/model-config.ts b/packages/coding-agent/src/core/model-config.ts
-index 200cdeec0e18d6c0cc461bb93153cea6535f2ba8..459a6f6bd15af9b5ac3f8d8ae72a2714e52c4e8f 100644
+index b930360d1915591300b03e105b82b622c3ce548f..167a794a075386735ae27fa63d5683373537c23e 100644
 --- a/packages/coding-agent/src/core/model-config.ts
 +++ b/packages/coding-agent/src/core/model-config.ts
-@@ -136,6 +136,7 @@ const validateModelsConfig = Compile(ModelsConfigSchema);
- export type ModelsJsonModel = Static<typeof ModelDefinitionSchema>;
- export type ModelsJsonModelOverride = Static<typeof ModelOverrideSchema>;
+@@ -251,6 +251,7 @@ export type ModelsJsonModelOverride = Static<typeof ModelOverrideSchema>;
+ export type ModelsJsonImageModelOverride = Static<typeof ImageModelOverrideSchema>;
+ export type ModelsJsonClassifierModelOverride = Static<typeof ClassifierModelOverrideSchema>;
  export type ModelsJsonProvider = Static<typeof ProviderConfigSchema>;
 +export type ModelsJsonConfig = Static<typeof ModelsConfigSchema>;
  
  function formatValidationPath(error: TLocalizedValidationError): string {
  	if (error.keyword === "required") {
-@@ -190,13 +191,18 @@ export class ModelConfig {
+@@ -340,9 +341,19 @@ export class ModelConfig {
  			);
  		}
  
@@ -565,20 +568,21 @@ index 200cdeec0e18d6c0cc461bb93153cea6535f2ba8..459a6f6bd15af9b5ac3f8d8ae72a2714
 +	}
 +
 +	/** Validate and snapshot an embedding-owned catalog without accessing a file. */
-+	static fromObject(parsed: unknown, source = "supplied model configuration"): ModelConfig {
++	static fromObject(parsed: unknown, path?: string): ModelConfig {
  		if (!validateModelsConfig.Check(parsed)) {
- 			const errors =
- 				validateModelsConfig
- 					.Errors(parsed)
- 					.map((error) => `  - ${formatValidationPath(error)}: ${error.message}`)
- 					.join("\n") || "Unknown schema error";
+ 			const errors = modelsConfigErrors(parsed).join("\n") || "Unknown schema error";
 -			return new ModelConfig(new Map(), `Invalid models.json schema:\n${errors}\n\nFile: ${path}`);
-+			return new ModelConfig(new Map(), `Invalid model configuration schema (${source}):\n${errors}`);
++			return new ModelConfig(
++				new Map(),
++				path
++					? `Invalid models.json schema:\n${errors}\n\nFile: ${path}`
++					: `Invalid model configuration schema:\n${errors}`,
++			);
  		}
  
  		const providers = new Map<string, ModelsJsonProvider>();
 diff --git a/packages/coding-agent/src/core/model-runtime.ts b/packages/coding-agent/src/core/model-runtime.ts
-index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188b90ed1c8 100644
+index e8d94515e1492394b05e2748de82bc6c2b7e4fa9..8ec572c0a66c73a494d9a3f43b044a0a465b693d 100644
 --- a/packages/coding-agent/src/core/model-runtime.ts
 +++ b/packages/coding-agent/src/core/model-runtime.ts
 @@ -7,6 +7,7 @@ import {
@@ -589,7 +593,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  	type AuthInteraction,
  	type AuthOperationOptions,
  	type AuthResult,
-@@ -67,10 +68,19 @@ import {
+@@ -67,11 +68,20 @@ import {
  	classifierErrorResult,
  	imageErrorResult,
  } from "@earendil-works/pi-ai/utils/model-operations";
@@ -603,6 +607,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
 +	type ModelRuntimeAuthPolicy,
 +	validateAuthoritativeCatalog,
 +} from "./authoritative-auth.ts";
+ import { PI_GOOGLE_AI_ULTRA_CLIENT } from "./client-identity.ts";
  import { ModelConfig } from "./model-config.ts";
 +
 +export type { ModelRuntimeAuthPolicy } from "./authoritative-auth.ts";
@@ -610,7 +615,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
  import {
  	type AuthStatus,
-@@ -112,6 +122,14 @@ export interface CreateModelRuntimeOptions {
+@@ -113,6 +123,14 @@ export interface CreateModelRuntimeOptions {
  	credentials?: CredentialStore;
  	authPath?: string;
  	modelsPath?: string | null;
@@ -625,7 +630,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  	modelsStore?: ModelsStore;
  	modelsStorePath?: string;
  	/** Allow create() to refresh model catalogs over the network. Defaults to false. */
-@@ -123,8 +141,12 @@ export interface CreateModelRuntimeOptions {
+@@ -124,8 +142,12 @@ export interface CreateModelRuntimeOptions {
  	signal?: AbortSignal;
  	/** Skip initial catalog and availability refresh. Static models remain available. */
  	refreshOnCreate?: boolean;
@@ -638,7 +643,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  export interface ModelRuntimeAuthOverrides extends AuthOperationOptions {
  	apiKey?: string;
  	env?: Record<string, string>;
-@@ -182,7 +204,11 @@ export class ModelRuntime implements Models {
+@@ -183,7 +205,11 @@ export class ModelRuntime implements Models {
  	private readonly virtualModels = new Map<string, Map<string, RegisteredVirtualModel>>();
  	private readonly compositionErrors = new Map<string, string>();
  	private readonly modelsPath: string | undefined;
@@ -650,7 +655,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  	private config: ModelConfig;
  	private snapshot: ModelRuntimeSnapshot = {
  		all: [],
-@@ -204,41 +230,87 @@ export class ModelRuntime implements Models {
+@@ -207,32 +233,82 @@ export class ModelRuntime implements Models {
  		modelsStore: ModelsStore,
  		providers: readonly Provider[],
  		modelNetworkEnabled: boolean,
@@ -724,50 +729,36 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  				? new FileModelsStore(options.modelsStorePath ?? join(dirname(modelsPath), "models-store.json"))
  				: new InMemoryCodingAgentModelsStore());
 -		const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
--		const providers = builtinProviderCatalog.builtinProviders().map((provider) => {
--			if (provider.id === "radius") return provider;
--			// OpenRouter narrows the catalog to the models, limits and prices of the user's key.
--			if (provider.id === "openrouter") {
--				return withPersonalizedCatalog(
--					provider,
--					personalizeOpenRouterCatalog,
--					options.catalogBaseUrl,
--					builtinModelDataGeneratedAt,
--				);
--			}
--			return withRemoteCatalog(provider, options.catalogBaseUrl, builtinModelDataGeneratedAt);
--		});
-+		const providers = (options.includeBuiltinCatalog === false ? [] : builtinProviderCatalog.builtinProviders()).map(
-+			(provider) => {
-+				if (provider.id === "radius") return provider;
-+				const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
-+				// OpenRouter narrows the catalog to the models, limits and prices of the user's key.
-+				if (provider.id === "openrouter") {
-+					return withPersonalizedCatalog(
-+						provider,
-+						personalizeOpenRouterCatalog,
-+						options.catalogBaseUrl,
-+						builtinModelDataGeneratedAt,
-+					);
-+				}
-+				return withRemoteCatalog(provider, options.catalogBaseUrl, builtinModelDataGeneratedAt);
-+			},
-+		);
- 		const runtime = new ModelRuntime(
- 			credentials,
- 			config,
-@@ -246,6 +318,10 @@ export class ModelRuntime implements Models {
+-		const providers = [
+-			...builtinProviderCatalog.builtinProviders(),
+-			builtinProviderCatalog.googleAiUltraProvider(PI_GOOGLE_AI_ULTRA_CLIENT),
+-		].map((provider) => {
++		const includeBuiltinCatalog = options.includeBuiltinCatalog !== false;
++		const builtinModelDataGeneratedAt = includeBuiltinCatalog
++			? builtinProviderCatalog.getBuiltinModelDataGeneratedAt()
++			: undefined;
++		const builtins = includeBuiltinCatalog
++			? [
++					...builtinProviderCatalog.builtinProviders(),
++					builtinProviderCatalog.googleAiUltraProvider(PI_GOOGLE_AI_ULTRA_CLIENT),
++				]
++			: [];
++		const providers = builtins.map((provider) => {
+ 			if (provider.id === "radius") return provider;
+ 			// OpenRouter narrows the catalog to the models, limits and prices of the user's key.
+ 			if (provider.id === "openrouter") {
+@@ -252,6 +328,10 @@ export class ModelRuntime implements Models {
  			modelsStore,
  			providers,
  			process.env.PI_OFFLINE === undefined,
-+			options.includeBuiltinCatalog !== false,
++			includeBuiltinCatalog,
 +			options.modelsConfig !== undefined,
 +			authContext,
 +			authPolicy,
  		);
  		runtime.configureRadiusProviders();
  		runtime.rebuildProviders();
-@@ -273,6 +349,8 @@ export class ModelRuntime implements Models {
+@@ -279,6 +359,8 @@ export class ModelRuntime implements Models {
  		for (const [providerId, provider] of this.defaultBuiltins) this.builtins.set(providerId, provider);
  		for (const providerId of this.config.getProviderIds()) {
  			const config = this.config.getProvider(providerId);
@@ -776,7 +767,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  			if (config?.oauth !== "radius" || !config.baseUrl) continue;
  			this.builtins.set(
  				providerId,
-@@ -287,7 +365,7 @@ export class ModelRuntime implements Models {
+@@ -293,7 +375,7 @@ export class ModelRuntime implements Models {
  
  	private providerIds(): Set<string> {
  		return new Set([
@@ -785,7 +776,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  			...this.nativeExtensionProviders.keys(),
  			...this.config.getProviderIds(),
  			...this.extensionProviders.keys(),
-@@ -307,20 +385,25 @@ export class ModelRuntime implements Models {
+@@ -313,20 +395,25 @@ export class ModelRuntime implements Models {
  
  	/** The provider without virtual models, or undefined when nothing defines it. */
  	private composeProvider(providerId: string): Provider | undefined {
@@ -815,7 +806,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		}
  	}
  
-@@ -566,7 +649,7 @@ export class ModelRuntime implements Models {
+@@ -586,7 +673,7 @@ export class ModelRuntime implements Models {
  			providerOrModel,
  			this.config.getProvider(providerOrModel.provider),
  			this.extensionProviders.get(providerOrModel.provider),
@@ -824,7 +815,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		);
  		return {
  			...resolution,
-@@ -620,6 +703,7 @@ export class ModelRuntime implements Models {
+@@ -639,6 +726,7 @@ export class ModelRuntime implements Models {
  	}
  
  	setRuntimeApiKey(providerId: string, apiKey: string, options: AuthOperationOptions = {}): Promise<void> {
@@ -832,7 +823,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		const signal = operationSignal(options.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			this.credentials.setRuntimeApiKey(providerId, apiKey);
-@@ -633,6 +717,7 @@ export class ModelRuntime implements Models {
+@@ -652,6 +740,7 @@ export class ModelRuntime implements Models {
  	}
  
  	removeRuntimeApiKey(providerId: string, options: AuthOperationOptions = {}): Promise<void> {
@@ -840,7 +831,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		const signal = operationSignal(options.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			this.credentials.removeRuntimeApiKey(providerId);
-@@ -652,6 +737,11 @@ export class ModelRuntime implements Models {
+@@ -686,6 +775,11 @@ export class ModelRuntime implements Models {
  		return this.credentials.list(options);
  	}
  
@@ -852,7 +843,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  	getProviderAuthStatus(providerId: string): AuthStatus {
  		if (this.credentials.hasRuntimeApiKey(providerId)) return { configured: true, source: "runtime" };
  		// A stored credential owns the provider, so it is configured only when it resolves. A failing
-@@ -663,6 +753,7 @@ export class ModelRuntime implements Models {
+@@ -697,6 +791,7 @@ export class ModelRuntime implements Models {
  		const configured = configuredRequestAuthStatus(
  			this.config.getProvider(providerId),
  			this.extensionProviders.get(providerId),
@@ -860,7 +851,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		);
  		if (configured) return configured;
  		const check = this.snapshot.auth.get(providerId);
-@@ -682,6 +773,7 @@ export class ModelRuntime implements Models {
+@@ -716,6 +811,7 @@ export class ModelRuntime implements Models {
  	}> {
  		const provider = this.models.getProvider(model.provider);
  		if (!provider) throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
@@ -868,7 +859,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		const resolution = await this.getAuth(model, {
  			apiKey: options?.apiKey,
  			env: options?.env,
-@@ -701,8 +793,9 @@ export class ModelRuntime implements Models {
+@@ -735,8 +831,9 @@ export class ModelRuntime implements Models {
  			providerOptions.headers,
  		);
  		if (transformHeaders) headers = await transformHeaders(headers ?? {});
@@ -880,7 +871,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  				? { ...(resolution.env ?? {}), ...(providerOptions.env ?? {}) }
  				: undefined;
  		return {
-@@ -871,6 +964,8 @@ export class ModelRuntime implements Models {
+@@ -905,6 +1002,8 @@ export class ModelRuntime implements Models {
  		interaction: AuthInteraction,
  		options?: LoginOptions,
  	): Promise<Credential> {
@@ -889,7 +880,7 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		const signal = operationSignal(interaction.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			const credential = await this.models.login(providerId, type, { ...interaction, signal }, options);
-@@ -879,7 +974,13 @@ export class ModelRuntime implements Models {
+@@ -913,7 +1012,13 @@ export class ModelRuntime implements Models {
  		});
  	}
  
@@ -903,28 +894,28 @@ index 7ac69992dc3a12813bffe7da07387c3c85a53a48..9f87fc57fc06c4e8ca03ea342d756188
  		const signal = operationSignal(options.signal);
  		return this.enqueueCredentialOperation(providerId, signal, async () => {
  			await this.models.logout(providerId, { signal });
-@@ -888,7 +989,7 @@ export class ModelRuntime implements Models {
- 	}
- 
- 	async refresh(options: ModelsRefreshOptions = {}): Promise<ModelsRefreshResult> {
+@@ -925,7 +1030,7 @@ export class ModelRuntime implements Models {
+ 		// A catalog refresh resolves (and so refreshes) expired OAuth credentials; it stops with the runtime.
+ 		const signal = this.withLifetime(options.signal);
+ 		if (this.lifetime.signal.aborted) return { aborted: true, errors: new Map() };
 -		this.config = await ModelConfig.load(this.modelsPath);
 +		if (!this.objectSource) this.config = await ModelConfig.load(this.modelsPath);
  		this.configureRadiusProviders();
  		if (options.providers) {
  			for (const providerId of new Set(options.providers)) this.recomposeProvider(providerId);
 diff --git a/packages/coding-agent/src/core/provider-composer.ts b/packages/coding-agent/src/core/provider-composer.ts
-index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac767611f8a8fe 100644
+index d19c4ad8f649b4549105fce71419988cc63e57d3..42caa4d3e557bb22452d6b5d205cafbe2ceab9fc 100644
 --- a/packages/coding-agent/src/core/provider-composer.ts
 +++ b/packages/coding-agent/src/core/provider-composer.ts
-@@ -28,6 +28,7 @@ import {
+@@ -30,6 +30,7 @@ import {
  } from "@earendil-works/pi-ai";
- import { getApiProvider } from "@earendil-works/pi-ai/compat";
+ import { getApiProvider, getClassifierApiProvider, getImagesApiProvider } from "@earendil-works/pi-ai/compat";
  import { classifierErrorResult, imageErrorResult } from "@earendil-works/pi-ai/utils/model-operations";
 +import { configuredHeadersAvailable } from "./authoritative-auth.ts";
- import type { ModelConfig, ModelsJsonModel, ModelsJsonModelOverride, ModelsJsonProvider } from "./model-config.ts";
- import {
- 	clearConfigValueCache,
-@@ -412,6 +413,7 @@ async function configContextEnv(
+ import type {
+ 	ModelConfig,
+ 	ModelsJsonClassifierModelOverride,
+@@ -585,6 +586,7 @@ async function configContextEnv(
  	ctx: AuthContext,
  	explicit?: Record<string, string>,
  ): Promise<Record<string, string> | undefined> {
@@ -932,7 +923,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  	const env = { ...explicit };
  	for (const name of new Set(values.flatMap(getConfigValueEnvVarNames))) {
  		if (env[name] !== undefined) continue;
-@@ -443,6 +445,8 @@ function composeApiKeyAuth(
+@@ -616,6 +618,8 @@ function composeApiKeyAuth(
  				key: await interaction.prompt({ type: "secret", message: "Enter API key" }),
  			})),
  		check: async (input) => {
@@ -941,7 +932,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  			if (input.credential) {
  				if (inherited?.check) return inherited.check(input);
  				if (input.credential.key) return { type: "api_key", source: "stored credential" };
-@@ -459,7 +463,11 @@ function composeApiKeyAuth(
+@@ -632,7 +636,11 @@ function composeApiKeyAuth(
  			}
  			if (inherited?.check) return inherited.check(input);
  			const resolved = await inherited?.resolve(input);
@@ -954,7 +945,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  		},
  		resolve: async (input) => {
  			let result: AuthResult | undefined;
-@@ -478,6 +486,14 @@ function composeApiKeyAuth(
+@@ -651,6 +659,14 @@ function composeApiKeyAuth(
  			} else {
  				result = await inherited?.resolve(input);
  			}
@@ -969,7 +960,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  			if (!result) return undefined;
  			const explicitEnv = { ...(input.credential?.env ?? {}), ...(result.env ?? {}) };
  			const headerEnv = await configContextEnv(Object.values(rawHeaders ?? {}), input.ctx, explicitEnv);
-@@ -551,20 +567,19 @@ export function composeModelProvider(
+@@ -734,18 +750,21 @@ export function composeModelProvider(
  	base: Provider | undefined,
  	modelConfig: ModelConfig,
  	extension: ProviderConfigInput | undefined,
@@ -982,20 +973,18 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  		extension && refreshedExtensionModels ? { ...extension, models: refreshedExtensionModels } : extension;
 +	const baseModels = () => (options.includeBuiltinModels === false ? [] : getAllProviderModels(base));
 +	const refreshBaseModels = options.includeBuiltinModels === false ? undefined : base?.refreshModels;
- 	// models.json modelOverrides are the topmost user-config layer: they apply once,
+ 	// models.json model overrides are the topmost user-config layer: they apply once,
  	// after custom-model upserts, extension model replacement, and legacy OAuth projection.
  	const getAllModels = (): AnyModel[] => {
--		let models = applyExtension(
--			providerId,
--			applyModelsJson(providerId, getAllProviderModels(base), config),
--			currentExtension(),
--		);
-+		let models = applyExtension(providerId, applyModelsJson(providerId, baseModels(), config), currentExtension());
+ 		let models = applyExtension(
+ 			providerId,
+-			applyModelsJson(providerId, getAllProviderModels(base), config, extension),
++			applyModelsJson(providerId, baseModels(), config, extension),
+ 			currentExtension(),
+ 		);
  		if (extensionOAuthCredential && extension?.oauth?.modifyModels) {
- 			// The extension hook is chat-only; other model types pass through untouched.
- 			models = [
-@@ -581,7 +596,11 @@ export function composeModelProvider(
- 		});
+@@ -761,7 +780,11 @@ export function composeModelProvider(
+ 		return models.map((model) => applyModelOverrides(model, config));
  	};
  	// Validate eagerly so registration/reload reports structural errors immediately.
 -	getAllModels();
@@ -1007,7 +996,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  	const apiKey = composeApiKeyAuth(providerId, base, config, extension);
  	const oauth = composeOAuthAuth(providerId, base, config, extension);
  	if (!apiKey && !oauth) throw new Error(`Provider ${providerId}: no authentication method configured.`);
-@@ -626,9 +645,9 @@ export function composeModelProvider(
+@@ -826,9 +849,9 @@ export function composeModelProvider(
  		refreshModelsAuth:
  			extension?.refreshModels || extension?.oauth?.modifyModels ? undefined : base?.refreshModelsAuth,
  		refreshModels:
@@ -1019,16 +1008,26 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  						let refreshed: NonNullable<ProviderConfigInput["models"]> | undefined;
  						if (extension?.refreshModels) refreshed = await extension.refreshModels(context);
  						if (context.signal.aborted) return;
-@@ -637,7 +656,7 @@ export function composeModelProvider(
+@@ -837,14 +860,10 @@ export function composeModelProvider(
  							update: () => {
  								if (refreshed) {
  									// Validate before publishing the new synchronous list.
--									applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), config), {
-+									applyExtension(providerId, applyModelsJson(providerId, baseModels(), config), {
- 										...extension,
- 										models: refreshed,
- 									});
-@@ -648,12 +667,36 @@ export function composeModelProvider(
+-									applyExtension(
+-										providerId,
+-										applyModelsJson(providerId, getAllProviderModels(base), config, extension),
+-										{
+-											...extension,
+-											models: refreshed,
+-										},
+-									);
++									applyExtension(providerId, applyModelsJson(providerId, baseModels(), config, extension), {
++										...extension,
++										models: refreshed,
++									});
+ 									refreshedExtensionModels = refreshed;
+ 								}
+ 								extensionOAuthCredential = oauthCredential;
+@@ -852,12 +871,36 @@ export function composeModelProvider(
  						});
  					}
  				: undefined,
@@ -1071,7 +1070,7 @@ index 651afca85a1f76b0f1e27deca876e7583ce25a4b..5990ef61d5918b0a735ace5ca4ac7676
  		stream: (model, context, options) => streamWith(model, context, options, false),
  		streamSimple: (model, context, options) => streamWith(model, context, options, true),
  	};
-@@ -733,13 +776,14 @@ export function resolveCompatibilityRequestConfig(
+@@ -946,13 +989,14 @@ export function resolveCompatibilityRequestConfig(
  export function configuredRequestAuthStatus(
  	config: ModelsJsonProvider | undefined,
  	extension: ProviderConfigInput | undefined,
@@ -1171,10 +1170,10 @@ index 5f1ce6327975dd41a546ed049a2cca38114aeeed..283f53be02fed1ddd9f6dd005991efe7
  });
 diff --git a/packages/coding-agent/test/authoritative-model-runtime.test.ts b/packages/coding-agent/test/authoritative-model-runtime.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..0daf3750f3bbb7c3acb63fb2303e3b928efd707b
+index 0000000000000000000000000000000000000000..020df161b9f8935901aa1b42a0a3093b22e35fa7
 --- /dev/null
 +++ b/packages/coding-agent/test/authoritative-model-runtime.test.ts
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,221 @@
 +import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -1184,6 +1183,7 @@ index 0000000000000000000000000000000000000000..0daf3750f3bbb7c3acb63fb2303e3b92
 +import { parseArgs } from "../src/cli/args.ts";
 +import { getProviderCredential } from "../src/cli/auth-check.ts";
 +import { resolveCredentialForPrint } from "../src/cli/credential-print.ts";
++import { findInitialModel } from "../src/core/model-resolver.ts";
 +import { ModelRuntime } from "../src/core/model-runtime.ts";
 +
 +const provider = (extra: Record<string, unknown> = {}) => ({
@@ -1303,6 +1303,46 @@ index 0000000000000000000000000000000000000000..0daf3750f3bbb7c3acb63fb2303e3b92
 +		await expect(runtime({ custom: provider({ oauth: "radius" }) })).rejects.toThrow(/OAuth/);
 +		expect((await runtime({ custom: provider({ api: "unknown-api" }) })).getError()).toMatch(/Unknown model API/);
 +	});
++	test.each(["modelOverrides", "imageModelOverrides", "classifierModelOverrides"])(
++		"rejects command headers even in unused %s",
++		async (field) => {
++			const unused = { headers: { "X-Secret": "!command" } };
++			await expect(runtime({ custom: provider({ [field]: { unused } }) })).rejects.toThrow(/command/);
++		},
++	);
++	test.each(["openai-completions", "openai-responses"])(
++		"supports image input to %s without exposing image generation or classification",
++		async (api) => {
++			const chat = { type: "chat", id: "vision", input: ["text", "image"] };
++			const result = await runtime({ custom: provider({ api, apiKey: "managed", models: [chat] }) });
++			expect(await result.getAllAvailable()).toMatchObject([{ id: chat.id, input: chat.input }]);
++			for (const model of [{ type: "image" }, { type: "classifier", contextWindow: 1024 }]) {
++				const models = [{ ...model, id: "other", api }];
++				const invalid = await runtime({ custom: provider({ api, apiKey: "managed", models }) });
++				expect(invalid.getError()).toMatch(/is a chat API/);
++				expect(invalid.getAllModels()).toEqual([]);
++			}
++		},
++	);
++	test("restores a missing session model locally even when Pi is online", async () => {
++		vi.stubEnv("PI_OFFLINE", undefined);
++		vi.stubEnv("OPENAI_API_KEY", "ambient-key");
++		const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected catalog request"));
++		const result = await runtime({ openai: provider({ apiKey: "managed" }) });
++		await result.refresh({ allowNetwork: true, force: true });
++		const selected = await findInitialModel({
++			modelRuntime: result,
++			scopedModels: [],
++			isContinuing: true,
++			sessionModel: { provider: "openai", modelId: "retired" },
++		});
++		expect(selected.model).toMatchObject({ provider: "openai", id: "model" });
++		expect(selected.fallbackMessage).toContain("openai/retired");
++		expect(result.getProviders().map((entry) => entry.id)).toEqual(["openai"]);
++		await result.dispose();
++		await expect(result.refresh({ allowNetwork: true, force: true })).resolves.toMatchObject({ aborted: true });
++		expect(fetch).not.toHaveBeenCalled();
++	});
 +	test("configured provider names never inherit native authentication or catalog behavior", async () => {
 +		const builtinProviders = vi.spyOn(builtinProviderCatalog, "builtinProviders");
 +		const nativeNames = [
@@ -1311,6 +1351,7 @@ index 0000000000000000000000000000000000000000..0daf3750f3bbb7c3acb63fb2303e3b92
 +			"anthropic",
 +			"amazon-bedrock",
 +			"google-vertex",
++			"google-ai-ultra",
 +			"github-copilot",
 +			"radius",
 +		];
@@ -1320,6 +1361,7 @@ index 0000000000000000000000000000000000000000..0daf3750f3bbb7c3acb63fb2303e3b92
 +		for (const name of nativeNames) {
 +			const configured = result.getProvider(name)!;
 +			expect(configured.auth.oauth).toBeUndefined();
++			expect(configured.getDefaultModelId).toBeUndefined();
 +			expect(configured.refreshModels).toBeUndefined();
 +			expect(configured.generateImages).toBeUndefined();
 +			expect(configured.classify).toBeUndefined();

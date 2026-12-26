@@ -85,26 +85,31 @@ describe("sandbox tool call rendering", () => {
 
   it.each(tools)("labels explicit %s tool-home paths without an invented host link", (tool) => {
     setCapabilities({ images: null, trueColor: true, hyperlinks: true });
-    for (const path of ["~", "~/file.txt", "@~", "@~/file.txt"]) {
+    for (const path of ["~", "~/file.txt"]) {
       const { output } = render(tool, Object.freeze({ path }));
       expect(output).toContain(`${path} (tool home)`);
       expect(output).not.toContain("file://");
       expect(output).not.toContain(homedir());
       expect(output).not.toContain("/different/session");
     }
-    expect(render(tool, { path: "~another/file.txt" }).text).not.toContain("(tool home)");
+    for (const path of ["@~", "@~/file.txt", "~another/file.txt"]) {
+      const { output, text } = render(tool, { path });
+      expect(text).toContain(path);
+      expect(text).not.toContain("(tool home)");
+      expect(output).not.toContain("file://");
+    }
   });
 
   it.each(["read", "write", "ls"] as const)(
     "retains existing explicit absolute %s host-file links",
     (tool) => {
       setCapabilities({ images: null, trueColor: true, hyperlinks: true });
-      const path = `${homedir()}/日本語/a #?.txt`;
+      const path = `${homedir()}/日本語/a\u00a0b #?.txt`;
       const { output, text } = render(tool, { path });
       expect(output).toContain(`\x1b]8;;${pathToFileURL(path).href}\x1b\\`);
       expect(text).toBe(`${tool} ${path}`);
       expect(render(tool, { path: "./notes.txt" }).output).not.toContain("file://");
-      expect(render(tool, { path: "/unicode\u00a0space.txt" }).output).not.toContain("file://");
+      expect(render(tool, { path: "/nested/../notes.txt" }).output).not.toContain("file://");
     },
   );
 

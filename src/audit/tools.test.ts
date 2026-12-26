@@ -53,6 +53,14 @@ describe("tool audit metadata", () => {
       path: "/home/user/secret",
     });
   });
+  it("keeps leading @ and Unicode spaces in file and search targets", () => {
+    const path = "@types/a\u202Fname";
+    for (const name of ["write", "edit", "read", "ls", "grep", "find"]) {
+      expect(toolAuditMetadata(name, { path }, "/workspace", "/home/user")).toEqual({
+        path: `/workspace/${path}`,
+      });
+    }
+  });
   it("records search roots without search expressions", () => {
     for (const name of ["ls", "grep", "find"]) {
       expect(toolAuditMetadata(name, { pattern: "secret" }, "/workspace", "/home/user")).toEqual({

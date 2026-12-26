@@ -1,6 +1,7 @@
 /** Compile only against the patched build's declarations, never the published Pi package. */
 import type {
   createCodemodeExtension,
+  CreateAgentSessionOptions,
   createMcpExtension,
   ExtensionFactory,
   main,
@@ -45,6 +46,12 @@ export type ManagedPiContract = [
   Assert<Assignable<typeof main, ManagedMain>>,
   Assert<Assignable<ManagedMainOptions, PiMain>>,
   Assert<KeysKnown<ManagedMainOptions, PiMain>>,
+  Assert<
+    KeysKnown<
+      Pick<ManagedMainOptions, "includeBuiltinTools" | "restrictToolActivation">,
+      CreateAgentSessionOptions
+    >
+  >,
   Assert<KeysKnown<ManagedMainOptions["changelog"], NonNullable<PiMain["changelog"]>>>,
   Assert<Assignable<ManagedMainOptions["changelog"], NonNullable<PiMain["changelog"]>>>,
   Assert<Assignable<readonly string[], NonNullable<PiMain["defaultSkillPaths"]>>>,

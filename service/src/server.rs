@@ -460,7 +460,7 @@ fn compatibility_message(body: &[u8], expected_platform: &str) -> Option<String>
         "invalid".into()
     }
     Some(format!(
-        "Expected api=1, policy=16, models=pi-1.8.0, platform={expected_platform}, arch=x64|arm64; supplied api={}, policy={}, models={}, platform={}, arch={}",
+        "Expected api=1, policy=18, models=pi-1.11.0, platform={expected_platform}, arch=x64|arm64; supplied api={}, policy={}, models={}, platform={}, arch={}",
         tag(&value["version"]),
         tag(&value["policy_schema"]),
         tag(&value["model_schema"]),
@@ -968,7 +968,7 @@ mod tests {
     fn incompatibility_messages_include_only_bounded_supplied_tags() {
         let body = json!({"version":2,"policy_schema":15,"model_schema":"pi-1.4.0","client":{"platform":"darwin","architecture":"arm64"},"Authorization":"secret","environment":{"TOKEN":"secret"}});
         let message = compatibility_message(&serde_json::to_vec(&body).unwrap(), "linux").unwrap();
-        assert!(message.contains("Expected api=1, policy=16"));
+        assert!(message.contains("Expected api=1, policy=18"));
         assert!(
             message.contains(
                 "supplied api=2, policy=15, models=pi-1.4.0, platform=darwin, arch=arm64"
@@ -1051,7 +1051,7 @@ mod tests {
         });
         let mut bootstrap = body("bootstrap");
         bootstrap["policy_schema"] = 18.into();
-        bootstrap["model_schema"] = "pi-1.8.0".into();
+        bootstrap["model_schema"] = "pi-1.11.0".into();
         bootstrap["client"] = json!({"platform":"linux","architecture":"x64","application_version":"test","build_id":"test"});
         for (field, supplied) in [
             ("version", json!(2)),
@@ -1073,7 +1073,7 @@ mod tests {
             assert!(status == 400 || status == 403);
             let message = response["error"]["message"].as_str().unwrap();
             assert!(
-                message.contains("Expected api=1, policy=16") && message.contains("supplied api=")
+                message.contains("Expected api=1, policy=18") && message.contains("supplied api=")
             );
             assert!(message.contains(if field == "platform" {
                 "platform=darwin"

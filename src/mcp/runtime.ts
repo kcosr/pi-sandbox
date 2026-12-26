@@ -159,6 +159,18 @@ interface ServerState {
   transport?: McpTransport;
 }
 
+function baseExposure(
+  definition: ToolDefinition,
+  server: McpPresentation,
+  codemodeAvailable: boolean,
+): NonNullable<ToolDefinition["exposure"]> {
+  if (server === "hidden" || definition.exposure === "hidden") return "hidden";
+  if (definition.exposure === "codemode") return codemodeAvailable ? "codemode" : "hidden";
+  if (server === "codemode" || definition.exposure === "deferred")
+    return codemodeAvailable ? "deferred" : "hidden";
+  return "direct";
+}
+
 function usesOAuth(policy: ResolvedMcpServer["policy"]): boolean {
   return policy.transport === "http" && policy.oauth !== undefined;
 }
@@ -390,12 +402,19 @@ export class ManagedMcpRuntime {
         const parameters = checkedSchema(item.tool.inputSchema);
         const validator = Compile(parameters);
         const { policy, rule } = resolveMcpPolicy(state.resolved.policy, raw);
+        // Pi demotes schemas that cannot be sent in a model's tool declarations.
+        // A direct server must never promote such a tool back to direct.
+        const exposure = baseExposure(
+          item.definition,
+          state.exposure,
+          this.options.autoEnableCodemode === true,
+        );
         const hash = createHash("sha256")
-          .update(JSON.stringify([state.generation, item.tool, name]))
+          .update(JSON.stringify([state.generation, item.tool, name, exposure]))
           .digest("hex");
         const old = this.admissions.get(subject);
         const revision = old?.live && old.hash === hash ? old.revision : String(++this.sequence);
-        const base = { ...item.definition, parameters };
+        const base = { ...item.definition, parameters, exposure };
         const admission: Admission = {
           server,
           rawName: raw,
@@ -411,14 +430,9 @@ export class ManagedMcpRuntime {
         const wrapped: ToolDefinition = {
           ...base,
           exposure:
-            policy.mode === "disabled" ||
-            !state.enabled ||
-            state.exposure === "hidden" ||
-            !this.options.selected(name)
+            policy.mode === "disabled" || !state.enabled || !this.options.selected(name)
               ? "hidden"
-              : state.exposure === "codemode"
-                ? "deferred"
-                : "direct",
+              : exposure,
           execute: (id, params, signal, update, ctx) => {
             const work = this.invoke(
               admission,
@@ -480,6 +494,7 @@ export class ManagedMcpRuntime {
       this.servers.get(admission.server)?.enabled === true &&
       this.servers.get(admission.server)?.exposure !== "hidden" &&
       latest?.live === true &&
+      admission.definition.exposure !== "hidden" &&
       latest.revision === admission.revision &&
       admission.connection.state === "connected" &&
       this.options.selected(admission.definition.name)

@@ -83,6 +83,7 @@ try {
         selected.piRuntime,
         [
           join(root, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
+          "--offline",
           "--mode",
           "rpc",
           "--no-builtin-tools",
