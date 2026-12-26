@@ -455,7 +455,7 @@ index bdf46907fc7540f6406e2f86efb9da73b9ea0cd3..ffa1dbf51edac4d9f066b2986d6fcfbd
  export type {
  	PackageInstallFailure,
 diff --git a/packages/coding-agent/src/main.ts b/packages/coding-agent/src/main.ts
-index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2f9b9386f 100644
+index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..7833b3295d9ad5ecb8fd8d7899b8d9fc4d3823de 100644
 --- a/packages/coding-agent/src/main.ts
 +++ b/packages/coding-agent/src/main.ts
 @@ -11,12 +11,7 @@ import { setCapabilityOverrides, takeProgramResumeToken } from "@earendil-works/
@@ -495,7 +495,35 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  import { initTheme, setThemeJsonValidator, stopThemeWatcher } from "./modes/interactive/theme/theme.ts";
  import { validateThemeJson } from "./modes/interactive/theme/theme-schema.ts";
  import { cleanupManagedInstall, handleConfigCommand, handlePackageCommand } from "./package-manager-cli.ts";
-@@ -163,7 +158,10 @@ async function runAuthLogoutCommand(args: string[]): Promise<number> {
+@@ -128,13 +123,13 @@ function isPlainRuntimeMetadataCommand(parsed: Args): boolean {
+ 	return !parsed.print && parsed.mode === undefined && (parsed.help === true || parsed.listModels !== undefined);
+ }
+ 
+-async function runAuthLoginCommand(args: string[]): Promise<number> {
++async function runAuthLoginCommand(args: string[], createModelRuntime: ModelRuntimeFactory): Promise<number> {
+ 	const cwd = process.cwd();
+ 	const agentDir = getAgentDir();
+ 	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+ 	applyHttpProxySettings(settingsManager.getGlobalSettings().httpProxy);
+ 	configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs());
+-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });
++	const modelRuntime = await createModelRuntime({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });
+ 
+ 	const controller = new AbortController();
+ 	const interrupt = () => controller.abort();
+@@ -153,9 +148,9 @@ async function runAuthLoginCommand(args: string[]): Promise<number> {
+ 	}
+ }
+ 
+-async function runAuthLogoutCommand(args: string[]): Promise<number> {
++async function runAuthLogoutCommand(args: string[], createModelRuntime: ModelRuntimeFactory): Promise<number> {
+ 	const signal = AbortSignal.timeout(15_000);
+-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal });
++	const modelRuntime = await createModelRuntime({ allowModelNetwork: false, signal });
+ 	return runAuthLogout(args, {
+ 		modelRuntime,
+ 		terminal: { write: (line) => console.log(line), error: (line) => console.error(line) },
+@@ -163,18 +158,27 @@ async function runAuthLogoutCommand(args: string[]): Promise<number> {
  	});
  }
  
@@ -507,7 +535,26 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  	if (isAuthCommandHelp(args)) {
  		printAuthCommandHelp();
  		return true;
-@@ -197,13 +195,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+ 	}
+ 	if (args[0] === "auth" && args[1] === "login") {
+ 		// main() already applied --offline.
+-		process.exitCode = await runAuthLoginCommand(args.slice(2).filter((arg) => arg !== "--offline"));
++		process.exitCode = await runAuthLoginCommand(
++			args.slice(2).filter((arg) => arg !== "--offline"),
++			createModelRuntime,
++		);
+ 		return true;
+ 	}
+ 	if (args[0] === "auth" && args[1] === "logout") {
+-		process.exitCode = await runAuthLogoutCommand(args.slice(2).filter((arg) => arg !== "--offline"));
++		process.exitCode = await runAuthLogoutCommand(
++			args.slice(2).filter((arg) => arg !== "--offline"),
++			createModelRuntime,
++		);
+ 		return true;
+ 	}
+ 
+@@ -197,13 +201,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		process.exitCode = 1;
  		return true;
  	}
@@ -523,7 +570,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  			const credential = await resolveCredentialForPrint(
  				parsed,
  				modelRuntime,
-@@ -219,11 +218,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+@@ -219,11 +224,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		let result: AuthCheckResult;
  		let credential: string | undefined;
  		try {
@@ -541,7 +588,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  					refresh: !command.noRefresh,
  				});
  				if (!credential) {
-@@ -246,6 +248,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+@@ -246,6 +254,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		const message = error instanceof AuthCommandError ? error.message : "Failed to resolve credential";
  		console.error(chalk.red(`Error: ${message}`));
  		process.exitCode = command.kind === "check" ? 2 : 1;
@@ -550,7 +597,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  	}
  	return true;
  }
-@@ -600,19 +604,55 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
+@@ -600,19 +610,55 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
  }
  
  export interface MainOptions {
@@ -611,7 +658,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  	// Taken in every mode, before anything starts a child process: pi reports its own resume command, and
  	// shells, editors and extension processes it starts must not replace it or register commands that later
  	// run with the user's rights (OSC 7577).
-@@ -626,7 +666,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -626,7 +672,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.env.PI_SKIP_VERSION_CHECK = "1";
  	}
  
@@ -620,7 +667,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  		return;
  	}
  
-@@ -688,7 +728,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -688,7 +734,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	time("parseArgs");
  
  	if (parsed.version) {
@@ -629,7 +676,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  		process.exit(0);
  	}
  
-@@ -721,7 +761,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -721,7 +767,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	validateSessionIdFlags(parsed);
  
  	// Run migrations (pass cwd for project-local migrations)
@@ -640,7 +687,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  	time("runMigrations");
  
  	const startupSettingsManager = SettingsManager.create(cwd, agentDir);
-@@ -749,6 +791,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -749,6 +797,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		(envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
  		startupSettingsManager.getSessionDir();
  	let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
@@ -648,7 +695,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  	const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
  	if (missingSessionCwdIssue) {
  		if (appMode === "interactive") {
-@@ -814,6 +857,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -814,6 +863,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		sessionStartEvent,
  		projectTrustContext,
  	}) => {
@@ -657,7 +704,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  		const isInitialRuntime = sessionStartEvent === undefined;
  		const projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[] = [];
  		const cachedProjectTrust = projectTrustByCwd.get(cwd);
-@@ -824,10 +869,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -824,10 +875,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			? false
  			: (cachedProjectTrust ?? parsed.projectTrustOverride ?? trustStore.get(cwd) ?? !hasTrustRequiringResources);
  		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
@@ -676,7 +723,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  			modelRuntimeSignal: AbortSignal.timeout(15_000),
  			extensionFlagValues: parsed.unknownFlags,
  			resourceLoaderReloadOptions: shouldResolveProjectTrust
-@@ -859,6 +912,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -859,6 +918,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  				onPackageProgress,
  				additionalExtensionPaths: resolvedExtensionPaths,
  				additionalSkillPaths: resolvedSkillPaths,
@@ -684,7 +731,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
  				additionalThemePaths: resolvedThemePaths,
  				noExtensions: parsed.noExtensions,
-@@ -952,7 +1006,10 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -952,7 +1012,10 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tools: sessionOptions.tools,
  			excludeTools: sessionOptions.excludeTools,
  			noTools: sessionOptions.noTools,
@@ -695,7 +742,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  		});
  		const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
  		if (created.session.model && cliThinkingOverride) {
-@@ -973,6 +1030,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -973,6 +1036,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	};
  	time("createRuntime");
  	const runtime = await createAgentSessionRuntime(createRuntime, {
@@ -703,7 +750,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  		cwd: sessionManager.getCwd(),
  		agentDir,
  		sessionManager,
-@@ -988,6 +1046,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -988,6 +1052,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	]);
  	const hasRuntimeErrors = runtime.diagnostics.some((diagnostic) => diagnostic.type === "error");
  
@@ -716,7 +763,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  	// Read piped stdin content (if any) - skip for RPC mode which uses stdin for JSON-RPC
  	let stdinContent: string | undefined;
  	if (appMode !== "rpc") {
-@@ -1031,6 +1095,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1031,6 +1101,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.exit(1);
  	}
  
@@ -725,7 +772,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  	// RPC refreshes catalogs here in the background; interactive mode starts its refresh after TUI initialization.
  	if (!offlineMode && appMode === "rpc") {
  		const controller = new AbortController();
-@@ -1043,10 +1109,14 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1043,10 +1115,14 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  
  	if (appMode === "rpc") {
  		printTimings();
@@ -741,7 +788,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  			migratedProviders,
  			startupDiagnostics,
  			// A fallback to another model is already in startupDiagnostics.
-@@ -1059,7 +1129,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1059,7 +1135,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tuiMode: parsed.tuiMode,
  			initialThemeSetting: parsed.useTheme,
  			programResumeToken,
@@ -751,7 +798,7 @@ index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..275640374f3bd4745a63aa0709b23cd2
  		});
  		if (startupBenchmark) {
  			await interactiveMode.init();
-@@ -1086,6 +1157,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1086,6 +1163,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		printTimings();
  		const exitCode = await runPrintMode(runtime, {
  			mode: toPrintOutputMode(appMode),
@@ -2240,10 +2287,10 @@ index 0000000000000000000000000000000000000000..8e1e77c8f4de499976a97f69192a493c
 +});
 diff --git a/packages/coding-agent/test/managed-main.test.ts b/packages/coding-agent/test/managed-main.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..022fe327bde47caea43296b5a89afd1d6caca390
+index 0000000000000000000000000000000000000000..e827b05d346067f0da2974cebec6a499f80aaef4
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-main.test.ts
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,190 @@
 +import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -2341,6 +2388,23 @@ index 0000000000000000000000000000000000000000..022fe327bde47caea43296b5a89afd1d
 +					signal: expect.any(AbortSignal),
 +				}),
 +			);
++		},
++	);
++
++	test.each(["login", "logout"])(
++		"routes auth %s through the embedding runtime before credential access",
++		async (command) => {
++			const failure = new Error("No personal credential access");
++			const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockRejectedValue(failure);
++			const native = vi.spyOn(ModelRuntime, "create").mockRejectedValue(new Error("Unexpected native runtime"));
++			await expect(main(["auth", command, "radius"], { createModelRuntime })).rejects.toBe(failure);
++			expect(createModelRuntime).toHaveBeenCalledExactlyOnceWith({
++				allowModelNetwork: false,
++				signal: expect.any(AbortSignal),
++			});
++			expect(native).not.toHaveBeenCalled();
++			expect(existsSync(join(agentDir, "auth.json"))).toBe(false);
++			expect(existsSync(join(agentDir, "mcp.json"))).toBe(false);
 +		},
 +	);
 +

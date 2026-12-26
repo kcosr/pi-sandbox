@@ -1049,7 +1049,7 @@ index c55bc8002060d20f74125c6802c6b61c9d170a6a..c4f7f5a4676587b55927db3470a8660c
  	}
  	log(`Signed in to MCP server "${name}" (${connection.tools.length} tools).`);
 diff --git a/packages/coding-agent/src/extensions/mcp/index.ts b/packages/coding-agent/src/extensions/mcp/index.ts
-index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f5572bedd 100644
+index 4deb7f09fb26735cb5318497aa61c6642828b8fb..f1adfbf71e8785cce7831678b40ac112af0b50b8 100644
 --- a/packages/coding-agent/src/extensions/mcp/index.ts
 +++ b/packages/coding-agent/src/extensions/mcp/index.ts
 @@ -61,7 +61,7 @@ import {
@@ -1293,7 +1293,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  		};
  		/** A reconnect is pending like a first connect while the server has no tools registered, such as after a failure. */
  		const declarePendingReconnect = (server: McpServer, attempt: Promise<unknown>) => {
-@@ -597,16 +694,40 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -597,16 +694,55 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		const tokensAtSignIn = new Map<McpServerConnection, string>();
  		const storedTokens = (connection: McpServerConnection): string => {
  			const url = connection.oauthUrl;
@@ -1309,7 +1309,18 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  		};
 -		const onConnectionChange = (connection: McpServerConnection) => {
 +		const onConnectionChange = (server: McpServer, connection: McpServerConnection) => {
-+			if (options.toolsOnly && connection.managedOAuth && connection.oauthUrl && connection.state === "connecting") {
++			if (connection.pendingReconnect) {
++				server.ready = connection.pendingReconnect.then(
++					() => undefined,
++					() => undefined,
++				);
++				waitedForStartup = false;
++			} else if (
++				options.toolsOnly &&
++				connection.managedOAuth &&
++				connection.oauthUrl &&
++				connection.state === "connecting"
++			) {
 +				// The opening attempt is assigned after the connection reports that it is starting.
 +				server.ready = Promise.resolve()
 +					.then(() => connection.getClient())
@@ -1321,7 +1332,11 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
 +			}
 +			options.onServerState?.(connection.entry, connection);
 +			if (connection.state !== "connected" && options.adaptTools) withdrawCatalog(connection);
-+			if (connection.state === "connecting" && options.toolsOnly && server.ready)
++			if (
++				(connection.state === "connecting" || connection.state === "disconnected") &&
++				options.toolsOnly &&
++				server.ready
++			)
 +				declarePendingReconnect(server, server.ready);
  			if (connection.state !== "needs-auth") tokensAtSignIn.delete(connection);
  			else if (!tokensAtSignIn.has(connection)) tokensAtSignIn.set(connection, storedTokens(connection));
@@ -1337,7 +1352,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			if (signedIn.length === 0) return;
  			for (const [connection] of signedIn) tokensAtSignIn.delete(connection);
  			await Promise.allSettled(
-@@ -631,18 +752,27 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -631,18 +767,27 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		): Promise<McpServerConnection | undefined> => {
  			const runtime = await loadMcpRuntime();
  			if (!isCurrent()) return undefined;
@@ -1369,7 +1384,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  					else tokensAtSignIn.delete(connection);
  				},
  			});
-@@ -660,6 +790,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -660,6 +805,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 */
  		const startConnection = (server: McpServer, after?: Promise<unknown>): Promise<void> => {
  			const { signal } = session;
@@ -1377,7 +1392,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			const attempt = Symbol();
  			server.attempt = attempt;
  			const isCurrent = () =>
-@@ -710,21 +841,27 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -710,21 +856,27 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * that connected later.
  		 */
  		const reportProblems = (ctx: ExtensionContext, only?: readonly McpServer[]) => {
@@ -1411,7 +1426,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  				"warning",
  			);
  		};
-@@ -733,17 +870,32 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -733,17 +885,32 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		 * Save a config change; returns an error message when the file could not be updated. Changes to
  		 * registered servers only apply to the current session. `inProject` adds a project override.
  		 */
@@ -1449,7 +1464,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			return undefined;
  		};
  
-@@ -755,23 +907,25 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -755,23 +922,25 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		): Promise<string | undefined> => {
  			const connection = server.connection;
  			const url = connection?.oauthUrl;
@@ -1478,7 +1493,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			}
  			// The challenge that asked for this sign-in (for example for more scope) is answered.
  			connection.challenge = undefined;
-@@ -783,18 +937,31 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -783,18 +952,31 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				);
  				await attempt;
  			} catch (error) {
@@ -1516,7 +1531,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  		};
  
  		const reconnect = async (server: McpServer): Promise<string | undefined> => {
-@@ -811,7 +978,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -811,7 +993,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				await ready;
  				return undefined;
  			} catch (error) {
@@ -1525,7 +1540,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			}
  		};
  
-@@ -821,10 +988,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -821,10 +1003,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			enabled: boolean,
  			inProject = false,
  		): Promise<string | undefined> => {
@@ -1539,7 +1554,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  				server.attempt = undefined;
  				server.connection = undefined;
  				if (connection) {
-@@ -846,9 +1015,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -846,9 +1030,15 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			return undefined;
  		};
  
@@ -1549,12 +1564,15 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
 +			const failed = await saveConfig(server, { exposure });
  			if (failed) return failed;
 +			if (!hasIndirectTools(server.entry)) withdrawPending(server);
-+			else if (server.ready && (!server.connection || server.connection.state === "connecting"))
++			else if (
++				server.ready &&
++				(!server.connection || server.connection.state === "connecting" || server.connection.pendingReconnect)
++			)
 +				declarePending(server, server.ready);
  			if (server.connection?.state === "connected") registerTools(server.connection);
  			syncResourceTools();
  			// Tools no longer exposed directly leave the declared set; direct tools are activated on registration.
-@@ -869,8 +1041,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -869,8 +1059,8 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// ---------------------------------------------------------------------------------------
  
  		const notices = () => [
@@ -1565,7 +1583,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  		];
  
  		const serversMenu = (): McpMenu => ({
-@@ -881,9 +1053,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -881,9 +1071,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				.map((server) => ({
  					value: server.entry.name,
  					label: server.entry.name,
@@ -1579,7 +1597,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			confirmLabel: "manage",
  			cancelLabel: "close",
  		});
-@@ -900,8 +1074,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -900,8 +1092,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				};
  			}
  			const { entry, connection } = server;
@@ -1591,7 +1609,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  					? "for this session"
  					: entry.override
  						? "saved to the project mcp.json"
-@@ -909,7 +1084,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -909,7 +1102,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  							? `saved to the ${entry.scope} mcp.json`
  							: "saved to mcp.json";
  			// Global servers without an override can be turned on or off for the trusted project alone.
@@ -1600,7 +1618,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			const inProjectSaved = "saved to the project mcp.json";
  			const items: SelectItem[] = [];
  			if (!isEnabled(server)) {
-@@ -919,7 +1094,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -919,7 +1112,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				}
  			} else {
  				const state = connection?.state;
@@ -1609,7 +1627,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  					items.push({ value: "signin", label: "Sign in", description: "opens the browser" });
  				if (state === "connected" && connection) {
  					items.push({ value: "tools", label: "Tools", description: `${connection.tools.length} offered` });
-@@ -927,22 +1102,36 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -927,22 +1120,36 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				if (state === "failed" || state === "disconnected" || state === "connected" || state === "needs-auth") {
  					items.push({ value: "reconnect", label: "Reconnect" });
  				}
@@ -1653,7 +1671,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  				.filter((line): line is string => line !== undefined)
  				.join("\n");
  			return {
-@@ -965,10 +1154,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -965,10 +1172,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				items: (server.connection?.tools ?? []).map((tool) => {
  					const toolExposure = getMcpToolExposure(server.entry.config, tool.name);
  					const description = firstLine(tool.description ?? "");
@@ -1668,7 +1686,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  					};
  				}),
  				empty: "The server offers no tools.",
-@@ -979,16 +1170,19 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -979,16 +1188,19 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		const chooseExposure = async (ui: McpUi, server: McpServer): Promise<string | undefined> => {
  			const current = exposureOf(server.entry);
@@ -1692,7 +1710,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  				})),
  				selected: current,
  				confirmLabel: "save",
-@@ -1022,25 +1216,33 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1022,25 +1234,33 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			);
  		};
  
@@ -1730,7 +1748,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			const { signal } = session;
  			let message: string | undefined;
  			switch (action) {
-@@ -1055,7 +1257,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1055,7 +1275,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					});
  					break;
  				case "signout":
@@ -1739,7 +1757,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  					break;
  				case "tools":
  					await showTools(ui, server);
-@@ -1097,12 +1299,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1097,12 +1317,13 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		const formatStatus = (): string => {
  			if (servers.length === 0 && configErrors.length === 0 && overridden.length === 0) {
@@ -1754,7 +1772,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  				if (connection?.state === "needs-auth")
  					return `${name}: needs sign-in, run /mcp login ${name} (${exposure})`;
  				const tools = connection?.state === "connected" ? `, ${connection.tools.length} tools` : "";
-@@ -1117,8 +1320,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1117,8 +1338,9 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						: "";
  				return `${name}: ${state}${tools} (${exposure})${error}`;
  			});
@@ -1766,7 +1784,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			return lines.join("\n");
  		};
  
-@@ -1149,11 +1353,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1149,11 +1371,12 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  			return candidates.find((server) => server.entry.name === choice);
  		};
  
@@ -1782,7 +1800,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  		};
  
  		const loginCommand = async (server: McpServer, ctx: ExtensionCommandContext) => {
-@@ -1226,7 +1431,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1226,7 +1449,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  				.catch((error: unknown) => {
  					// The session may have been disposed meanwhile, which makes ctx stale.
  					try {
@@ -1794,7 +1812,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  					} catch {}
  				});
  		});
-@@ -1272,6 +1480,26 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1272,6 +1498,26 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						]
  					: [],
  			);
@@ -1821,7 +1839,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			await waitForDirectServers(ctx);
  			// A connected server's demoted tools need codemode.
  			ensureDiscoveryActive(ctx);
-@@ -1314,7 +1542,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1314,7 +1560,7 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  		// Servers registered or unregistered during the session connect or disconnect right away.
  		pi.on("mcp_servers_change", async (_event, ctx) => {
  			const { signal } = session;
@@ -1830,7 +1848,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			const registered = registeredServers();
  			overridden = registered.overridden;
  			const next = new Map(registered.servers.map((server) => [server.entry.name, server]));
-@@ -1325,7 +1553,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1325,7 +1571,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					next.get(server.entry.name)?.registeredConfig !== server.registeredConfig,
  			);
  			servers = servers.filter((server) => !removed.includes(server));
@@ -1842,7 +1860,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  			const added = registered.servers.filter((server) => !findServer(server.entry.name));
  			servers.push(...added);
  			emitChange();
-@@ -1340,7 +1571,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1340,7 +1589,10 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					return;
  				}
  			} catch (error) {
@@ -1854,7 +1872,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  				return;
  			}
  			if (signal.aborted) return;
-@@ -1349,32 +1583,37 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1349,32 +1601,37 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  
  		pi.on("session_shutdown", async () => {
  			session.abort();
@@ -1896,7 +1914,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  					}));
  				return items.length > 0 ? items : null;
  			},
-@@ -1388,11 +1627,15 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1388,11 +1645,15 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					}
  					return;
  				}
@@ -1915,7 +1933,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  				switch (action) {
  					case "login": {
  						const server = await pickServer(name, ctx, oauthPick);
-@@ -1402,7 +1645,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1402,7 +1663,11 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  					case "logout": {
  						const server = await pickServer(name, ctx, oauthPick);
  						if (!server) return;
@@ -1928,7 +1946,7 @@ index 4deb7f09fb26735cb5318497aa61c6642828b8fb..69df2e97980e42547275ded996b91c1f
  						ctx.ui.notify(
  							removed
  								? `Signed out of MCP server "${server.entry.name}".`
-@@ -1424,14 +1671,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
+@@ -1424,14 +1689,14 @@ export function createMcpExtension(options: McpExtensionOptions = {}): Extension
  						else {
  							ensureDiscoveryActive(ctx);
  							ctx.ui.notify(
@@ -2092,7 +2110,7 @@ index 5a6aba3cd41a5a3747383d8df7f64fe117c4757e..136a0ed21d94706ead4febdadfb263bb
  		await callback.close();
  	}
 diff --git a/packages/coding-agent/src/extensions/mcp/runtime.ts b/packages/coding-agent/src/extensions/mcp/runtime.ts
-index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd806d33a803 100644
+index 60448e6b4dccc0164b58665fc76ba8757157aee3..dd069d833c1be1f6fe0def2b5a6f0ad8e14f1646 100644
 --- a/packages/coding-agent/src/extensions/mcp/runtime.ts
 +++ b/packages/coding-agent/src/extensions/mcp/runtime.ts
 @@ -19,11 +19,13 @@ import {
@@ -2247,12 +2265,33 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  		return {
  			clientId: oauth.clientId,
  			clientSecret:
-@@ -260,8 +307,67 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -260,8 +307,89 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		return this.opening;
  	}
  
 -	callTool(name: string, args: Record<string, unknown>, options: McpRequestOptions): Promise<CallToolResult> {
 -		return this.withClient((client) => client.callTool(name, args, options));
++	/** A managed replacement is already waiting for the old transport to close. */
++	get pendingReconnect(): Promise<McpClient> | undefined {
++		return this.state === "disconnected" ? this.opening : undefined;
++	}
++
++	/** Publish one opening attempt before withdrawing the old catalog. A prompt arriving during
++	 * transport shutdown joins the same attempt instead of opening a second connection. */
++	private replaceOAuthClient(client: McpClient) {
++		const closing = Promise.withResolvers<void>();
++		this.opening = closing.promise
++			.then(() => {
++				if (this.closed) throw new Error(`MCP server "${this.entry.name}" is shut down`);
++				return this.open();
++			})
++			.finally(() => {
++				this.opening = undefined;
++			});
++		closing.resolve(this.dropClient(client));
++		return { closing: closing.promise, opening: this.opening };
++	}
++
 +	/** Prepare a stateful OAuth session with the current access token before authorizing calls. */
 +	async prepareOAuth(): Promise<void> {
 +		const client = this.client;
@@ -2269,8 +2308,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
 +				accessToken === this.sessionAccessToken
 +			)
 +				return;
-+			await this.dropClient(client);
-+			if (!this.closed) await this.getClient();
++			await this.replaceOAuthClient(client).opening;
 +		})().finally(() => {
 +			this.preparingOAuth = undefined;
 +		});
@@ -2306,9 +2344,11 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
 +					this.oauthStore &&
 +					error instanceof McpSessionExpiredError &&
 +					this.client === client;
-+				await this.dropClient(client);
-+				if (reconnect && !this.closed && !this.client && !this.opening)
-+					void this.getClient().catch(() => undefined);
++				if (reconnect && !this.closed && !this.opening) {
++					const { closing, opening } = this.replaceOAuthClient(client);
++					void opening.catch(() => undefined);
++					await closing;
++				} else await this.dropClient(client);
 +			}
 +			throw error;
 +		} finally {
@@ -2317,7 +2357,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  	}
  
  	readResource(uri: string, options: McpRequestOptions): Promise<ReadResourceResult> {
-@@ -350,14 +456,21 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -350,14 +478,21 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	}
  
  	private async dropClient(client: McpClient): Promise<void> {
@@ -2341,7 +2381,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  		const configured = this.entry.config.protocol;
  		let protocol: McpProtocolMode = configured ?? "auto";
  		/** Set once a stdio server was started again with the stateless revision; reported if that fails too. */
-@@ -365,7 +478,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -365,7 +500,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		for (let attempt = 0; ; ) {
  			this.stderrTail = undefined;
  			try {
@@ -2350,7 +2390,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  			} catch (error) {
  				// A stdio server that only speaks the stateless revision may exit after rejecting `initialize`
  				// (rmcp servers do), or refuse it on that process; start it once more with that revision.
-@@ -392,15 +505,24 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -392,15 +527,24 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		}
  	}
  
@@ -2378,7 +2418,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  			// Servers on the stateless revision send log messages only for requests that ask for them.
  			...(log ? { logLevel: "info" as const } : {}),
  		});
-@@ -412,10 +534,34 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -412,10 +556,34 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			closing ??= client.close().catch(() => undefined);
  			return closing;
  		};
@@ -2414,7 +2454,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  			await client.connect(transport);
  			client.onNotification("notifications/tools/list_changed", () => {
  				void this.refreshTools(client);
-@@ -426,9 +572,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -426,9 +594,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			const tools = client.serverCapabilities?.tools ? await client.listTools() : [];
  			if (this.closed) throw new Error("shut down while connecting");
  			if (client.connectionState !== "connected") throw new Error("connection closed during setup");
@@ -2427,7 +2467,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  			this.instructions = client.instructions?.trim() || undefined;
  			this.state = "connected";
  			this.error = undefined;
-@@ -443,8 +591,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -443,8 +613,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  			if (transport instanceof StdioTransport) {
  				this.stderrTail = sliceTail(transport.stderr.trim(), STDERR_TAIL_CHARS) || undefined;
  			}
@@ -2438,7 +2478,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  			this.shutdown.signal.removeEventListener("abort", closeClient);
  		}
  	}
-@@ -481,16 +631,31 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -481,16 +653,31 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		let ends = 0;
  		for (let opened = 0; current(); opened++) {
  			const openedAt = Date.now();
@@ -2473,7 +2513,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  			}
  			ends = Date.now() - openedAt > lastDelay ? 1 : ends + 1;
  			const delay = LISTEN_RETRY_DELAYS_MS[ends - 1];
-@@ -500,13 +665,27 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -500,13 +687,27 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  	}
  
  	private async refreshTools(client: McpClient): Promise<void> {
@@ -2502,7 +2542,7 @@ index 60448e6b4dccc0164b58665fc76ba8757157aee3..5dc5741880a6dead5d0c99320776dd80
  		}
  		this.changed();
  	}
-@@ -518,7 +697,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
+@@ -518,7 +719,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
  		this.changed();
  		const client = this.client;
  		this.client = undefined;
@@ -2570,10 +2610,10 @@ index ffa1dbf51edac4d9f066b2986d6fcfbdea001d71..9a2731ba707657d19f3e7f05e5d7bbe8
  export { createToolSearchExtension } from "./extensions/tool-search/index.ts";
 diff --git a/packages/coding-agent/test/managed-mcp-codemode.test.ts b/packages/coding-agent/test/managed-mcp-codemode.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..bea0e841eb3cf61272f48acd533bb7b6ffbd54d9
+index 0000000000000000000000000000000000000000..3d4afaf84369bf9a1d05250c79db5d9f0af9abaa
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-mcp-codemode.test.ts
-@@ -0,0 +1,1131 @@
+@@ -0,0 +1,1206 @@
 +import {
 +	LATEST_PROTOCOL_VERSION,
 +	McpProtocolError,
@@ -3608,6 +3648,81 @@ index 0000000000000000000000000000000000000000..bea0e841eb3cf61272f48acd533bb7b6
 +		expect(state.definitions.get("mcp__docs__echo")?.exposure).toBe("deferred");
 +		expect(JSON.stringify(state.notify.mock.calls)).not.toContain("SECRET");
 +	});
++
++	it.each([
++		{ trigger: "token change", result: "connected" },
++		{ trigger: "session expiry", result: "connected" },
++		{ trigger: "session expiry", result: "failed" },
++		{ trigger: "session expiry", result: "disabled" },
++	])(
++		"keeps the namespace pending through slow OAuth transport close on $trigger ($result)",
++		async ({ trigger, result }) => {
++			const first = server();
++			const next = server();
++			const closing = Promise.withResolvers<void>();
++			const close = first.client.close.bind(first.client);
++			const closeStarted = vi.spyOn(first.client, "close").mockImplementation(async () => {
++				await closing.promise;
++				await close();
++			});
++			const credentials = new McpOAuthCredentialStore(new InMemoryAuthStorageBackend());
++			const config = { ...indirect.config, oauth: { clientId: "client" } };
++			let attempts = 0;
++			const state = await setup(management, {
++				loadConfig: () => ({ servers: [{ ...indirect, config }], errors: [] }),
++				managedOAuth: () => ({
++					fetch: () => Promise.reject(new Error("Unexpected OAuth fetch")),
++					validateUrl: () => {},
++				}),
++				credentials,
++				createTransport: () => {
++					if (++attempts === 1) return first.client;
++					if (result === "failed") throw new Error("SECRET endpoint");
++					return next.client;
++				},
++			});
++			await state.pending.get("mcp__docs");
++			const tool = state.definitions.get("mcp__docs__echo")!;
++			expect(tool.exposure).toBe("deferred");
++			let expired: Promise<unknown> | undefined;
++			try {
++				if (trigger === "token change") {
++					await credentials.forServer("docs", config.url, "client").save({
++						serverUrl: config.url,
++						clientInformation: { client_id: "client" },
++						tokens: { token_type: "Bearer", access_token: "refreshed" },
++					});
++					await state.handlers.get("before_agent_start")!({ systemPromptOptions: { sections: {} } }, state.ctx);
++				} else {
++					vi.spyOn(first.client, "send").mockRejectedValueOnce(new McpSessionExpiredError("gone"));
++					expired = expect(
++						tool.execute("initial", {}, undefined, undefined, state.ctx as never),
++					).rejects.toBeInstanceOf(McpSessionExpiredError);
++				}
++				await vi.waitFor(() => expect(closeStarted).toHaveBeenCalledOnce());
++				expect(state.definitions.get(tool.name)?.exposure).toBe("hidden");
++				const ready = state.pending.get("mcp__docs");
++				expect(ready).toBeDefined();
++				expect(attempts).toBe(1);
++				if (result === "disabled") {
++					menus(["docs", "disable", undefined, undefined]);
++					await state.command.handler("", state.ctx);
++					await vi.waitFor(() => expect(state.pending.size).toBe(0));
++				}
++				closing.resolve();
++				if (result === "failed") await expect(ready).rejects.toThrow(/^MCP server unavailable\.$/);
++				else await expect(ready).resolves.toBeUndefined();
++				expect(state.pending.size).toBe(0);
++				expect(attempts).toBe(result === "disabled" ? 1 : 2);
++				expect(state.definitions.get(tool.name)?.exposure).toBe(result === "connected" ? "deferred" : "hidden");
++				expect(next.methods).not.toContain("tools/call");
++			} finally {
++				closing.resolve();
++				await expired;
++				await next.client.close();
++			}
++		},
++	);
 +
 +	it.each([true, false])(
 +		"only offers sign-in when the pending server has managed OAuth (enabled=%s)",

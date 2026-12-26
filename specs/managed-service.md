@@ -381,8 +381,8 @@ ordinary service validation. Listener `platform` constrains bootstrap/inspection
 audit operations carry no platform claim and accept the specified event boundaries
 from either client OS.
 
-Main policy advances to schema 18 and rules to version 12 based on the stated
-baseline. Keep existing policy shapes except:
+Main policy uses schema 18 and rules use version 12. The following changes
+apply relative to the original baseline.
 
 - Remove the `identity` table in both profiles: configuration source is build-selected,
   and only the service profile resolves user/group rule patches.
@@ -412,9 +412,8 @@ baseline. Keep existing policy shapes except:
   schema 18. The listener's required `audit_facility` owns service-side routing;
   shared policy retains `audit.enabled` and the exhaustive `audit.tools` map.
 
-Assign final version numbers against then-current main at implementation; never
-accept both old and new shapes. The numbers here are a coordinated breaking
-revision against this baseline, not a reservation against unrelated work.
+Clients and services must use matching versions for bootstrap and policy
+inspection. Reject obsolete shapes.
 
 Administrative manifest/policy/catalog files must be owned by the effective
 service UID, non-symlink and not group/world writable; policy/catalog may be 0644.

@@ -306,9 +306,9 @@ ordered series has three subject patches:
 Together they provide these seams:
 
 1. `main()` accepts a caller-provided model-runtime factory and consistently
-   uses it for interactive startup and every retained authentication path,
-   including read-only credential inspection. The managed launcher rejects native
-   `auth login`/`auth logout` before calling Pi; ordinary Pi retains its native handlers.
+   uses it for interactive startup and every authentication path, including
+   read-only credential inspection, login and logout. The managed launcher rejects
+   `auth login`/`auth logout` before calling Pi. Ordinary Pi keeps its native handlers.
    Startup with an embedding-owned model runtime skips personal credential migration
    while preserving the other user-state migrations.
    Its embedding-only `includeBuiltinTools` option defaults to true for ordinary
@@ -419,7 +419,10 @@ Together they provide these seams:
     Validate command expressions in all override headers, including image
     and classifier overrides. Native credential inspection resolves
     only administrative keys/headers; SDK/runtime overrides are rejected before
-    effects. Compatible OpenAI completions/responses SDK construction must not
+    effects. Authoritative runtimes reject provider and virtual model registration
+    and disable network discovery on refresh. Registry header lookups use the
+    captured environment even if model authentication is unavailable.
+    Compatible OpenAI completions/responses SDK construction must not
     repair missing values with ambient keys, account IDs or custom headers.
     Test real compatible API dispatch with fake transports, including hostile
     ambient values and configured username headers. Reject unsupported model APIs
@@ -682,10 +685,12 @@ Use Pi 1.11.0 pending namespaces for Code Mode discovery during initial
 connection and reconnect. Withdraw stale waits on disable, exposure change,
 replacement and shutdown. Keep connection errors generic and offer sign-in
 only for authorized OAuth servers. Retain namespace aliases and script-only
-exposure for tools whose schemas Pi cannot declare. Use the admitted catalog
-for activation and diagnostics. Disabled or excluded tools cannot activate
-Code Mode or be advertised. Preserve ordinary approval, auditing and limits
-on calls that waited for a namespace.
+exposure for tools whose schemas Pi cannot declare. Only admitted demoted
+tools may trigger Code Mode activation or appear in a diagnostic. A server
+configured for Code Mode can activate discovery and register its namespace
+before its catalog arrives. This grants no access to excluded tools.
+Preserve ordinary approval, auditing and limits on calls that waited for a
+namespace.
 Transport wrappers forward per-request cancellation options. MCP structured
 content may be an object, array, primitive, or null; preserve the result without
 coercing it into an object or weakening the invocation policy.

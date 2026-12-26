@@ -29,6 +29,11 @@ the host authority described below. Direct execution is a separate explicit
 operating mode, not a containment boundary: every approved built-in tool and
 user `!` shell runs with the invoking user's ordinary host authority.
 
+Pi's interactive UI runs on the host. When rendering a Markdown link to a
+local path, it checks whether that path exists before making it clickable.
+This check happens before any click and can trigger an automount on hosts
+with network-mounted paths. Rendering a web link sends no HTTP request.
+
 RPC mode uses the same execution boundary and policy as interactive mode. The
 trusted caller chooses the launch directory and RPC endpoint access. Session
 replacement cannot change the process workspace: a selected session must name
