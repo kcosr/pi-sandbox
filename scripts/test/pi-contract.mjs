@@ -127,6 +127,11 @@ try {
       removeMember("MainOptions", "restrictToolActivation"),
     ],
     [
+      "missing SDK stock tool exclusion",
+      "core/sdk.d.ts",
+      removeMember("CreateAgentSessionOptions", "includeBuiltinTools"),
+    ],
+    [
       "missing SDK activation restriction",
       "core/sdk.d.ts",
       removeMember("CreateAgentSessionOptions", "restrictToolActivation"),
