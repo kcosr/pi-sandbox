@@ -755,8 +755,8 @@ when using dependency scanners.
 
 ## Ordinary Pi extension packages
 
-The release build creates `kcosr-pi-sandbox-extension-0.11.0.tgz`,
-`kcosr-pi-git-extension-0.4.0.tgz` and `kcosr-pi-subagents-extension-0.3.0.tgz`,
+The release build creates `kcosr-pi-sandbox-extension-0.12.0.tgz`,
+`kcosr-pi-git-extension-0.5.0.tgz` and `kcosr-pi-subagents-extension-0.4.0.tgz`,
 each with a SHA256 sidecar. They are independent
 standard extensions for ordinary Pi 1.11.0. Sandbox includes its runtime and
 Bubblewrap worker; Git includes its bounded host runner; subagents use public SDK

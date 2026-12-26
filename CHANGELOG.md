@@ -4,9 +4,10 @@
 
 ### Breaking changes
 
-- Upgrade Pi and all three reusable extension targets to 1.11.0. Upgrade
-  service-configured clients and the daemon together for the `pi-1.11.0`
-  model schema. Policy schema 18 is unchanged.
+- Upgrade Pi to 1.11.0. Upgrade service-configured clients and the daemon
+  together for the `pi-1.11.0` model schema. Policy schema 18 is unchanged.
+- The standalone sandbox 0.12.0, Git 0.5.0 and subagents 0.4.0 extensions
+  require Pi 1.11.0.
 
 ### Changed
 
