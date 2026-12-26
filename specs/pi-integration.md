@@ -320,7 +320,7 @@ Together they provide these seams:
    unsupported `powershell` and policy-disabled replacement tools. Review new
    upstream tools explicitly instead of relying on a fixed built-in inventory.
    Set `restrictToolActivation: true` in managed main and SDK sessions.
-   Only direct tools may appear in model declarations. Enforce this on explicit
+   Only direct and model-only tools may appear in model declarations. Enforce this on explicit
    selections, refresh, reload and transcript replay, including earlier
    sessions that declared a now-indirect tool.
 2. Model-runtime construction can exclude the internal provider/model catalog
@@ -483,6 +483,11 @@ shared system-prompt options without assuming a user `prompt`. A starting run
 is busy; queued messages join that run, and cancellation during setup reaches
 the run. Preserve print mode's nonzero exit for a final answer truncated at the
 output-token limit. Test these upstream behaviors against the patched source.
+
+Keep leading `@` and Unicode spaces literal in file-tool arguments. Display,
+approval, audit, same-file coordination and execution must refer to the same
+path. Only bare `~` and a leading `~/` select the executor's home. Do not
+probe alternative spellings on the host or retry a lookalike filename.
 
 Managed Bubblewrap and Seatbelt environment guidance distinguishes the executor's
 actual tool home from the invoking OS account's home, without changing either

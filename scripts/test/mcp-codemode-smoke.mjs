@@ -20,6 +20,15 @@ const httpTools = ["search_allowed", "mutate_record", "delete_record", "hidden_s
     inputSchema: schema,
   }),
 );
+const scriptOnly = {
+  name: "vector",
+  description: "Search using a parameter that cannot be declared to a provider",
+  inputSchema: {
+    type: "object",
+    properties: { $vectorSearch: { type: "string" } },
+    required: ["$vectorSearch"],
+  },
+};
 const script = `
 text(await tools.read({path:"input.txt"}));
 await tools.write({path:"written.txt",content:"approved nested write"});
@@ -220,11 +229,14 @@ export async function testManagedMcpCodemode({
           capabilities: { tools: {} },
           serverInfo: { name: "offline-http", version: "1" },
         };
-      else if (body.method === "tools/list") result = { tools: httpTools };
+      else if (body.method === "tools/list")
+        result = { tools: providerScenario.includeVector ? [...httpTools, scriptOnly] : httpTools };
       else if (body.method === "tools/call") {
         receivedHttp.at(-1).tool = body.params.name;
+        if (body.params.name === "vector")
+          assert.deepEqual(body.params.arguments, { $vectorSearch: "offline" });
         assert(
-          ["search_allowed", "mutate_record"].includes(body.params.name),
+          ["search_allowed", "mutate_record", "vector"].includes(body.params.name),
           "denied/disabled tools must never dispatch",
         );
         result = { content: [{ type: "text", text: `HTTP_${body.params.name}_OK` }] };
@@ -273,6 +285,7 @@ export async function testManagedMcpCodemode({
           headers_from_env: { Authorization: "DOCS_AUTHORIZATION" },
           default_policy: mcpPolicy("disabled"),
           tool_rules: [
+            { match: "vector", ...mcpPolicy("allow") },
             { match: "search_allowed", ...mcpPolicy("allow") },
             { match: "search_*", ...mcpPolicy("deny") },
             { match: "mutate_*", ...mcpPolicy("ask") },
@@ -545,6 +558,25 @@ text("MCP_REMOVAL_OK");`,
         mcp: true,
         preference: { enabled: true, exposure: "codemode" },
         script: 'text(await tools.mcp__docs__search_allowed({query:"preferences"}));',
+      },
+      {
+        marker: "DIRECT_SERVER_SCRIPT_ONLY_TOOL",
+        includeVector: true,
+        codemode: true,
+        directMcp: true,
+        mcp: true,
+        preference: { enabled: true, exposure: "direct" },
+        script: 'text(await tools.mcp__docs__vector({$vectorSearch:"offline"}));',
+        expectedResult: "HTTP_vector_OK",
+      },
+      {
+        marker: "DIRECT_SERVER_CODEMODE_EXCLUDED",
+        includeVector: true,
+        codemode: false,
+        directMcp: true,
+        mcp: true,
+        preference: { enabled: true, exposure: "direct" },
+        args: ["--exclude-tools", "codemode"],
       },
       {
         marker: "PREFERENCES_DIRECT",

@@ -81,6 +81,10 @@ export async function testManagedSubagents({ launch, configPath, modelsPath, wor
       }
       assert.equal(request.url, "/v1/chat/completions");
       const names = (body.tools ?? []).map((tool) => tool.function?.name ?? tool.custom?.name);
+      assert(
+        !names.includes("mcp__childfixture__marker"),
+        "Script-only MCP tools must stay out of parent and child declarations",
+      );
       const parent = names.includes("spawn_agent");
       const instructions = JSON.stringify(
         body.messages.filter((message) => ["system", "developer"].includes(message.role)),
