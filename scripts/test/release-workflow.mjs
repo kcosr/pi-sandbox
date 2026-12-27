@@ -629,7 +629,7 @@ test("a failed artifact audit leaves no new artifacts and preserves previous out
   const file = join(out, "archive.tar.gz");
   await writeFile(file, "previous");
   await assert.rejects(
-    withVerifiedOutput(out, async (stage) => {
+    withVerifiedOutput({ out }, async (stage) => {
       await writeFile(join(stage, "archive.tar.gz"), "unverified");
       throw new Error("SBOM rejected");
     }),
@@ -637,7 +637,9 @@ test("a failed artifact audit leaves no new artifacts and preserves previous out
   );
   assert.deepEqual(await readdir(out), ["archive.tar.gz"]);
   assert.equal(await readFile(file, "utf8"), "previous");
-  await withVerifiedOutput(out, (stage) => writeFile(join(stage, "archive.tar.gz"), "verified"));
+  await withVerifiedOutput({ out }, (stage) =>
+    writeFile(join(stage, "archive.tar.gz"), "verified"),
+  );
   assert.equal(await readFile(file, "utf8"), "verified");
 });
 
@@ -667,4 +669,25 @@ test("verify:release fails before any suite or build when the advisory lookup is
   assert.match(result.stderr, /npm advisory lookup failed with HTTP 503/);
   assert.doesNotMatch(result.stdout, /==>/);
   assert.deepEqual(await readdir(directory), ["bun"]);
+});
+
+test("verified macOS output never replaces existing installers, images or checksums", async (t) => {
+  const out = await mkdtemp(join(tmpdir(), "ps-installer-output-"));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const names = ["release.pkg", "release.pkg.sha256", "release.dmg", "release.dmg.sha256"];
+  const stageFiles = async (stage) => {
+    for (const name of names) await writeFile(join(stage, name), "new");
+  };
+  for (const existing of names) {
+    const path = join(out, existing);
+    await writeFile(path, "previous");
+    await assert.rejects(withVerifiedOutput({ out, macosPackage: true }, stageFiles), {
+      code: "EEXIST",
+    });
+    assert.deepEqual(await readdir(out), [existing]);
+    assert.equal(await readFile(path, "utf8"), "previous");
+    await rm(path);
+  }
+  await withVerifiedOutput({ out, macosPackage: true }, stageFiles);
+  assert.deepEqual((await readdir(out)).sort(), names.sort());
 });

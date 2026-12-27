@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findRustup } from "./build/cargo.mjs";
 import { serviceArchivePath } from "./build-service-release.mjs";
 import { readBuildVersion } from "./build/version.mjs";
 import {
@@ -85,7 +86,7 @@ export async function verifyRelease(buildArguments) {
       ? [
           ...extensionChecks,
           [
-            "rustup",
+            findRustup(),
             [
               "run",
               "1.85.0",
@@ -137,7 +138,7 @@ export async function verifyRelease(buildArguments) {
   }
 
   const checksForBuild = createReleaseVerification(environment);
-  await withVerifiedOutput(parsedArguments.out, async (stage) => {
+  await withVerifiedOutput(parsedArguments, async (stage) => {
     await buildRelease([...buildArguments, "--out", stage], {
       verifyPiDependencies: auditPiDependencies,
       verifyPatchedSource: checksForBuild.verifyPatchedSource,
@@ -154,13 +155,18 @@ export async function verifyRelease(buildArguments) {
 }
 
 // Keep existing output intact when a suite, scan or archive check fails.
-export async function withVerifiedOutput(out, verify) {
+export async function withVerifiedOutput({ out, macosPackage }, verify) {
   await mkdir(out, { recursive: true });
   const stage = await mkdtemp(join(out, ".verifying-"));
   try {
     await verify(stage);
     const names = await readdir(stage);
-    for (const name of names) await rename(join(stage, name), join(out, name));
+    if (macosPackage) {
+      const { publishInstallerFiles } = await import("./build/macos-installer.mjs");
+      await publishInstallerFiles(stage, out, names);
+    } else {
+      for (const name of names) await rename(join(stage, name), join(out, name));
+    }
     console.log(`Verified release artifacts in ${out}`);
   } finally {
     await rm(stage, { recursive: true, force: true });

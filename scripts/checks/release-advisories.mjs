@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseToml } from "@iarna/toml";
 import semver from "semver";
-import { findCargo } from "../build/cargo.mjs";
+import { cargoAuditPath, findCargo } from "../build/cargo.mjs";
 import { checkCratesIndex } from "./crates-index.mjs";
 import exceptions from "./advisory-exceptions.json" with { type: "json" };
 
@@ -168,6 +168,7 @@ export function checkCargoReport(report, status, count) {
 }
 
 export async function auditService(root) {
+  const cargo = findCargo();
   const file = join(root, "service/Cargo.lock");
   const lock = parseToml(await readFile(file, "utf8"));
   console.log("Checking service/Cargo.lock with cargo audit");
@@ -176,7 +177,7 @@ export async function auditService(root) {
   let result;
   try {
     result = spawnSync(
-      findCargo(),
+      cargo,
       [
         "audit",
         "--no-yanked",
@@ -192,7 +193,9 @@ export async function auditService(root) {
         cwd: directory,
         env: {
           ...process.env,
+          PATH: cargoAuditPath(cargo),
           HOME: directory,
+          XDG_CONFIG_HOME: directory,
           CARGO_HOME: directory,
           RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), ".rustup"),
           GIT_CONFIG_GLOBAL: "/dev/null",
