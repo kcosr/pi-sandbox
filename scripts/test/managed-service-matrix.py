@@ -570,6 +570,14 @@ password_file = "{root}/password"
         original_models = (root / "models.json").read_bytes()
         (root / "models.json").unlink()
         assert "host (default)" in client.command(["--list-workspace-modes"]).stdout
+        # Both local and service catalogs must reject commands even in unused
+        # overrides, before returning an otherwise valid chat key.
+        for field in ("imageModelOverrides", "classifierModelOverrides"):
+            invalid = json.loads(original_models)
+            invalid["providers"]["fixture"][field] = {"unused": {"headers": {"X-Unused": "!echo forbidden"}}}
+            protected_file(root / "models.json", json.dumps(invalid))
+            failed = client.command(["auth", "print-api-key", "--model", "fixture/offline"], expect_success=False)
+            assert "managed-fixture-token" not in failed.stdout + failed.stderr
         protected_file(root / "models.json", original_models)
         assert "managed-fixture-token" in client.command(["auth", "print-api-key", "--model", "fixture/offline"]).stdout
         if fixture["name"] == "audit-local":

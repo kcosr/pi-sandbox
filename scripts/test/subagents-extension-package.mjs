@@ -223,6 +223,7 @@ async function scenario(directory, runtime, artifact, enabled) {
       runtime,
       [
         join(root, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
+        "--offline",
         "--mode",
         "rpc",
         "--no-extensions",

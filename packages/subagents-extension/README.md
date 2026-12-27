@@ -7,7 +7,7 @@ factory lets a managed application own execution, authorization and auditing.
 
 Build this package with `npm run build:extensions` at the repository root. Install
 the packed `@kcosr/pi-subagents-extension` artifact with Pi's package installer or
-load its `dist/index.js` with `pi -e /path/to/dist/index.js`. Pi 1.8.0 is required;
+load its `dist/index.js` with `pi -e /path/to/dist/index.js`. Pi 1.11.0 is required;
 the artifact has no sibling-checkout or managed-application dependency. Node.js
 24 or newer and Bun are supported runtimes.
 

@@ -269,6 +269,7 @@ text("GIT_NESTED_OK");`,
       process.execPath,
       [
         join(root, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
+        "--offline",
         "--mode",
         "rpc",
         "--no-extensions",

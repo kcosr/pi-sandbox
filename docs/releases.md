@@ -23,12 +23,12 @@ its published contents change.
 The managed application's `--version` output and TUI header combine the two
 application versions:
 
-| Build                                            | Example display                      |
-| ------------------------------------------------ | ------------------------------------ |
-| Clean checkout at `v0.15.1` tag                  | `1.8.0+ps.0.15.1`                    |
-| Untagged Git checkout                            | `1.8.0+ps.0.15.1.dev.gabcdef0`       |
-| Modified Git checkout                            | `1.8.0+ps.0.15.1.dev.gabcdef0.dirty` |
-| Source execution or a build without Git metadata | `1.8.0+ps.0.15.1.dev.source`         |
+| Build                                            | Example display                       |
+| ------------------------------------------------ | ------------------------------------- |
+| Clean checkout at `v0.15.1` tag                  | `1.8.0+ps.0.15.1`                     |
+| Untagged Git checkout                            | `1.11.0+ps.0.15.1.dev.gabcdef0`       |
+| Modified Git checkout                            | `1.11.0+ps.0.15.1.dev.gabcdef0.dirty` |
+| Source execution or a build without Git metadata | `1.11.0+ps.0.15.1.dev.source`         |
 
 Only a clean checkout at `v0.15.1` produces the release display for product
 version `0.15.1`, pinned to Pi `1.8.0`. Build identity is embedded at build time;
@@ -36,7 +36,7 @@ launching the application does not query Git. The combined value is a display id
 not the product's release number. Use the product version and tag for release
 ordering; SemVer build metadata does not affect precedence.
 
-Product version `0.15.1` keeps Pi's internal version `1.8.0` for upstream update
+Development builds keep Pi's internal version `1.11.0` for upstream update
 comparisons. Managed interactive sessions display Pi Sandbox's own user-facing
 `WHATS_NEW.md` (packaged alongside the executable instead of upstream Pi's
 `CHANGELOG.md`) for startup "What's New" notices and `/changelog`, tracking the

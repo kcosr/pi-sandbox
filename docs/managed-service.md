@@ -1,6 +1,6 @@
 # Managed configuration and audit service
 
-Pi `1.8.0` clients require model-schema marker `pi-1.8.0` for bootstrap and policy
+Pi `1.11.0` clients require model-schema marker `pi-1.11.0` for bootstrap and policy
 inspection. Upgrade service-configured clients and the service together. They
 require policy schema 18, rule version 12, service API 1, and audit-record
 schema 7. Remove `model_auth` from policy and use

@@ -15,8 +15,8 @@ conditional tool guidance through `[extension_guidance]`; see
 
 The managed service uses API 1, policy schema 18, rule version 12 and audit
 record schema 7. Clients select either service bootstrap or local files at build
-time; auditing uses the same service protocol in both profiles. When upgrading
-to this Pi 1.8.0 integration, migrate policy to schema 18 and review the
+time. Auditing uses the same service protocol in both profiles. When upgrading
+from policy versions before schema 18, migrate policy and review the
 [supported model connections](models.md#supported-model-connections).
 
 ## Requirements
@@ -204,21 +204,20 @@ the compiled endpoint. See [configuration modes](configuration.md).
 
 ## Building a release
 
-The product version is independent of the pinned Pi version. A clean build at
+The product version is independent of the pinned Pi version. The release at
 product tag `v0.15.1` displays `1.8.0+ps.0.15.1` in `pi-sandbox --version` and
 the TUI header. Untagged builds include a development suffix and Git revision;
 modified builds also include `.dirty`. Source execution and application builds
 without Git metadata use `.dev.source`; `npm run build:application` supports
 that case. The full release builder requires a Git checkout for source
-provenance. Product version `0.15.1` pins Pi's internal version to `1.8.0`.
+provenance. The current source pins Pi's internal version to `1.11.0`.
 
-For the Pi `1.8.0` upgrade, rebuild and upgrade service-configured clients and
+For the Pi `1.11.0` upgrade, rebuild and upgrade service-configured clients and
 their configuration/audit service together. Bootstrap and mode listing require
-the exact model-schema marker `pi-1.8.0`; older clients or services fail the
-compatibility check. Main policy changes to schema 18: remove `model_auth` and
-use explicit OpenAI-compatible model definitions without native OAuth/provider
-integrations. Local configurations need the same policy/catalog migration.
-Service rules 12, service API 1 and audit record schema 7 are unchanged.
+the exact model-schema marker `pi-1.11.0`. Older clients or services fail the
+compatibility check. Audit-only traffic does not use this marker.
+Main policy schema 18, service rules 12, service API 1 and audit record schema 7
+are unchanged.
 
 GitHub releases publish source and release notes without uploaded binaries.
 The following commands build deployment archives locally. See
@@ -242,7 +241,7 @@ Use `verify:release` with the same arguments when qualification is wanted: it
 runs the full repository suites, patched-Pi API/integration/theme tests and
 packaged-runtime smoke checks as well as the same build/package/integrity path.
 There is no test-skipping flag and no need to edit source to package a build.
-For example, `--pi-source-archive /path/to/pi-1.8.0-source.tar.gz` supplies the
+For example, `--pi-source-archive /path/to/pi-1.11.0-source.tar.gz` supplies the
 same checksum-verified source to either command, and `--whats-new /path/to/WHATS_NEW.md`
 packages an organization-specific user-facing `WHATS_NEW.md` without modifying
 the tracked repository checkout.
@@ -437,7 +436,7 @@ not compile a Bun runtime.
 
 The build produces a native archive for its current Linux or macOS architecture.
 It downloads, or accepts a locally supplied copy of, the official Pi
-1.8.0 source archive pinned in `pi-source.lock.json`. It verifies the recorded
+1.11.0 source archive pinned in `pi-source.lock.json`. It verifies the recorded
 SHA-256 digest, extracts the source into temporary or ignored build storage,
 applies the small patch series in `patches/pi`, compiles Pi plus the separate Pi
 Sandbox extension and selected modules into the Bun application, and
@@ -756,10 +755,10 @@ when using dependency scanners.
 
 ## Ordinary Pi extension packages
 
-The release build creates `kcosr-pi-sandbox-extension-0.11.0.tgz`,
-`kcosr-pi-git-extension-0.4.0.tgz` and `kcosr-pi-subagents-extension-0.3.0.tgz`,
+The release build creates `kcosr-pi-sandbox-extension-0.12.0.tgz`,
+`kcosr-pi-git-extension-0.5.0.tgz` and `kcosr-pi-subagents-extension-0.4.0.tgz`,
 each with a SHA256 sidecar. They are independent
-standard extensions for ordinary Pi 1.8.0. Sandbox includes its runtime and
+standard extensions for ordinary Pi 1.11.0. Sandbox includes its runtime and
 Bubblewrap worker; Git includes its bounded host runner; subagents use public SDK
 sessions. None needs a permissions package, another extension package or an
 adjacent source checkout. See [sandbox configuration and usage](../packages/sandbox-extension/README.md),

@@ -87,7 +87,7 @@ user-state directory.
 Provider definitions and API-key resolution are documented separately in
 [Models and authentication](models.md).
 
-Pi 1.8.0 preserves ordinary user settings while validating custom themes at
+Pi 1.11.0 preserves ordinary user settings while validating custom themes at
 startup. Theme files must follow `https://pi.dev/schemas/theme.schema.json`;
 reusable colors belong in `vars`. For SSH or multiplexer clipboard support,
 set `PI_CLIPBOARD_OSC52 = "1"` in `environment.pi` to enable Pi's terminal
@@ -603,7 +603,12 @@ session_grant = "never"
 audit = false
 ```
 
-`exposure = "direct"` exposes tools to ordinary calls and code mode;
+`exposure = "direct"` normally exposes tools to ordinary calls and code mode.
+Pi keeps a tool with provider-incompatible parameter names such as `$vectorSearch`
+out of the model's tool declarations. It remains callable through Code Mode
+with the same approvals and auditing when Code Mode is available. Otherwise
+the tool stays hidden, including in subagents and resumed sessions.
+
 `exposure = "codemode"` exposes them only through code mode and requires that
 feature available. These are administrative presentation defaults. The stock
 `/mcp` TUI lists administrator-enabled servers and allows reconnect, enable/disable,

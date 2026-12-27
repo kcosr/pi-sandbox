@@ -189,7 +189,10 @@ export function createManagedSubagentHost(options: ManagedSubagentHostOptions): 
       if (resourceLoader.getExtensions().errors.length > 0)
         throw new Error("A managed subagent extension failed to load");
       request.signal.throwIfAborted();
-      const sessionOptions: CreateAgentSessionOptions & { includeBuiltinTools: false } = {
+      const sessionOptions: CreateAgentSessionOptions & {
+        includeBuiltinTools: false;
+        restrictToolActivation: true;
+      } = {
         cwd: request.cwd,
         agentDir: options.userStateDir,
         modelRuntime: options.getModelRuntime(),
@@ -203,6 +206,7 @@ export function createManagedSubagentHost(options: ManagedSubagentHostOptions): 
         settingsManager,
         resourceLoader,
         includeBuiltinTools: false,
+        restrictToolActivation: true,
         tools: [
           ...definitions.map((definition) => definition.name),
           ...(codeMode ? ["codemode"] : []),

@@ -32,6 +32,7 @@ describe("managed code-mode composition", () => {
     let mode: "on" | "only" = "only";
     let definition: ToolDefinition | undefined;
     const api = {
+      on: vi.fn(),
       getSettings: () => ({ codemode: { mode } }),
       registerTool: (tool: ToolDefinition) => {
         definition = tool;
@@ -60,6 +61,6 @@ describe("managed code-mode composition", () => {
     };
     expect(definition!.prepareLoadout!(loadout)?.hiddenDeclarations).toEqual(["read"]);
     mode = "on";
-    expect(definition!.prepareLoadout!(loadout)?.hiddenDeclarations).toEqual([]);
+    expect(definition!.prepareLoadout!(loadout)?.hiddenDeclarations).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 Subject: Managed startup, user input, sessions, tools, skills and UI seams
 
-Base: Pi v1.8.0 (867444aa64f64a5dd69efe74a620530fa5fd37ea)
+Base: Pi v1.11.0 (968e93846beaa5c881d32ed95dd8b7be072e323f)
 Contract: specs/pi-integration.md
 
 diff --git a/packages/coding-agent/src/cli/args.ts b/packages/coding-agent/src/cli/args.ts
@@ -16,18 +16,18 @@ index a06f72fe5c774a9cc14e6031fa1abbf7e52a812c..4651d1ef71380d060696b350c142d220
  ${chalk.bold("Built-in Tool Names:")}
    read       - Read file contents
 diff --git a/packages/coding-agent/src/core/agent-session-runtime.ts b/packages/coding-agent/src/core/agent-session-runtime.ts
-index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783a736a574 100644
+index 14dd9c9f3b07c9431835da9802e53abe3fc65790..6b4207a5fad13a3c3ce941fe1bd361ae30bbc646 100644
 --- a/packages/coding-agent/src/core/agent-session-runtime.ts
 +++ b/packages/coding-agent/src/core/agent-session-runtime.ts
-@@ -81,6 +81,7 @@ export class AgentSessionRuntime {
- 	private _modelFallbackMessage?: string;
- 	/** `type\0message` of every diagnostic takeUnreportedDiagnostics() returned so far. */
+@@ -86,6 +86,7 @@ export class AgentSessionRuntime {
  	private readonly reportedDiagnosticKeys = new Set<string>();
+ 	/** Credential writes still in progress on model runtimes that a session replacement retired. */
+ 	private readonly retiredCredentialWrites = new Set<Promise<void>>();
 +	private readonly validateSessionCwd?: (cwd: string) => void;
  
  	constructor(
  		_session: AgentSession,
-@@ -88,12 +89,14 @@ export class AgentSessionRuntime {
+@@ -93,12 +94,14 @@ export class AgentSessionRuntime {
  		createRuntime: CreateAgentSessionRuntimeFactory,
  		_diagnostics: AgentSessionRuntimeDiagnostic[] = [],
  		_modelFallbackMessage?: string,
@@ -42,7 +42,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  	}
  
  	get services(): AgentSessionServices {
-@@ -232,6 +235,7 @@ export class AgentSessionRuntime {
+@@ -244,6 +247,7 @@ export class AgentSessionRuntime {
  			options?.cwdOverride,
  		);
  		assertSessionCwdExists(sessionManager, this.cwd);
@@ -50,7 +50,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  		await this.teardownCurrent("resume", sessionManager.getSessionFile());
  		this.apply(
  			await this.createRuntime({
-@@ -265,6 +269,7 @@ export class AgentSessionRuntime {
+@@ -277,6 +281,7 @@ export class AgentSessionRuntime {
  			sessionManager.newSession({ parentSession: options.parentSession });
  		}
  
@@ -58,7 +58,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  		await this.teardownCurrent("new", sessionManager.getSessionFile());
  		this.apply(
  			await this.createRuntime({
-@@ -319,6 +324,7 @@ export class AgentSessionRuntime {
+@@ -331,6 +336,7 @@ export class AgentSessionRuntime {
  			if (!targetLeafId) {
  				const sessionManager = SessionManager.create(this.cwd, sessionDir);
  				sessionManager.newSession({ parentSession: currentSessionFile });
@@ -66,7 +66,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  				await this.teardownCurrent("fork", sessionManager.getSessionFile());
  				this.apply(
  					await this.createRuntime({
-@@ -337,10 +343,12 @@ export class AgentSessionRuntime {
+@@ -349,10 +355,12 @@ export class AgentSessionRuntime {
  			}
  			// Keep the cwd the session runs in; it differs from the header's after "continue in current cwd".
  			const sessionManager = SessionManager.open(currentSessionFile, sessionDir, this.cwd);
@@ -79,7 +79,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  			await this.teardownCurrent("fork", sessionManager.getSessionFile());
  			this.apply(
  				await this.createRuntime({
-@@ -355,6 +363,7 @@ export class AgentSessionRuntime {
+@@ -367,6 +375,7 @@ export class AgentSessionRuntime {
  		}
  
  		const sessionManager = this.session.sessionManager;
@@ -87,7 +87,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  		await this.teardownCurrent("fork", sessionManager.getSessionFile());
  		if (!targetLeafId) {
  			sessionManager.newSession({ parentSession: previousSessionFile });
-@@ -386,6 +395,8 @@ export class AgentSessionRuntime {
+@@ -398,6 +407,8 @@ export class AgentSessionRuntime {
  			throw new SessionImportFileNotFoundError(resolvedPath);
  		}
  
@@ -96,7 +96,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  		const sessionDir = this.session.sessionManager.getSessionDir();
  		if (!existsSync(sessionDir)) {
  			mkdirSync(sessionDir, { recursive: true });
-@@ -417,6 +428,7 @@ export class AgentSessionRuntime {
+@@ -429,6 +440,7 @@ export class AgentSessionRuntime {
  		);
  		try {
  			assertSessionCwdExists(sessionManager, this.cwd);
@@ -104,7 +104,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  		} catch (error) {
  			// The import did not happen; drop the copy so a retry with a cwd override or a fork leaves no stray file.
  			if (!sourceAlreadyStored) rmSync(destinationPath, { force: true });
-@@ -465,8 +477,11 @@ export async function createAgentSessionRuntime(
+@@ -478,8 +490,11 @@ export async function createAgentSessionRuntime(
  		agentDir: string;
  		sessionManager: SessionManager;
  		sessionStartEvent?: SessionStartEvent;
@@ -116,7 +116,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  	assertSessionCwdExists(options.sessionManager, options.cwd);
  	const result = await createRuntime(options);
  	return new AgentSessionRuntime(
-@@ -475,6 +490,7 @@ export async function createAgentSessionRuntime(
+@@ -488,6 +503,7 @@ export async function createAgentSessionRuntime(
  		createRuntime,
  		result.diagnostics,
  		result.modelFallbackMessage,
@@ -125,7 +125,7 @@ index 0a1d78f7e493f8236743e561e9e855dd13c7e8c7..4c4bc7aad8ea9aa5553c80447d759783
  }
  
 diff --git a/packages/coding-agent/src/core/agent-session-services.ts b/packages/coding-agent/src/core/agent-session-services.ts
-index 49c7e359424ce51e9901cfe827c2b668fc1afec5..2c4fe9adf5622110e07e30c0aa1962d84de11046 100644
+index 49c7e359424ce51e9901cfe827c2b668fc1afec5..ec7ee0f98a495119e74968b6ec47f7f68d37789b 100644
 --- a/packages/coding-agent/src/core/agent-session-services.ts
 +++ b/packages/coding-agent/src/core/agent-session-services.ts
 @@ -52,6 +52,7 @@ export interface CreateAgentSessionServicesOptions {
@@ -136,15 +136,16 @@ index 49c7e359424ce51e9901cfe827c2b668fc1afec5..2c4fe9adf5622110e07e30c0aa1962d8
  	services: AgentSessionServices;
  	sessionManager: SessionManager;
  	sessionStartEvent?: SessionStartEvent;
-@@ -61,6 +62,7 @@ export interface CreateAgentSessionFromServicesOptions {
+@@ -61,6 +62,8 @@ export interface CreateAgentSessionFromServicesOptions {
  	tools?: string[];
  	excludeTools?: CreateAgentSessionOptions["excludeTools"];
  	noTools?: CreateAgentSessionOptions["noTools"];
 +	includeBuiltinTools?: CreateAgentSessionOptions["includeBuiltinTools"];
++	restrictToolActivation?: CreateAgentSessionOptions["restrictToolActivation"];
  	customTools?: ToolDefinition[];
  }
  
-@@ -222,6 +224,7 @@ export async function createAgentSessionFromServices(
+@@ -222,6 +225,7 @@ export async function createAgentSessionFromServices(
  ): Promise<CreateAgentSessionResult> {
  	return createAgentSession({
  		cwd: options.services.cwd,
@@ -152,19 +153,20 @@ index 49c7e359424ce51e9901cfe827c2b668fc1afec5..2c4fe9adf5622110e07e30c0aa1962d8
  		agentDir: options.services.agentDir,
  		modelRuntime: options.services.modelRuntime,
  		settingsManager: options.services.settingsManager,
-@@ -233,6 +236,7 @@ export async function createAgentSessionFromServices(
+@@ -233,6 +237,8 @@ export async function createAgentSessionFromServices(
  		tools: options.tools,
  		excludeTools: options.excludeTools,
  		noTools: options.noTools,
 +		includeBuiltinTools: options.includeBuiltinTools,
++		restrictToolActivation: options.restrictToolActivation,
  		customTools: options.customTools,
  		sessionStartEvent: options.sessionStartEvent,
  	});
 diff --git a/packages/coding-agent/src/core/agent-session.ts b/packages/coding-agent/src/core/agent-session.ts
-index d4c371c75963a8afe1c3a6dd611bd1143a092ded..7912c7f22da35ddec9b8244cf492df9bdc378e99 100644
+index 13f66df91abff42b8233e6d822d5aeda24eee02b..663321478d55e7eb052ffbb8407f6bc2c699c9ee 100644
 --- a/packages/coding-agent/src/core/agent-session.ts
 +++ b/packages/coding-agent/src/core/agent-session.ts
-@@ -264,6 +264,7 @@ function withoutDeletedHeaders(headers: ProviderHeaders | undefined): Record<str
+@@ -265,6 +265,7 @@ function withoutDeletedHeaders(headers: ProviderHeaders | undefined): Record<str
  }
  
  export interface AgentSessionConfig {
@@ -172,7 +174,24 @@ index d4c371c75963a8afe1c3a6dd611bd1143a092ded..7912c7f22da35ddec9b8244cf492df9b
  	agent: Agent;
  	sessionManager: SessionManager;
  	settingsManager: SettingsManager;
-@@ -513,6 +514,7 @@ export class AgentSession {
+@@ -281,6 +282,8 @@ export interface AgentSessionConfig {
+ 	cacheWarmer?: Pick<CacheWarmer, "cancel" | "status" | "onAgentSettled" | "onModeChanged" | "onWarmed">;
+ 	/** Initial active built-in tool names. Default: [read, bash, edit, write] */
+ 	initialActiveToolNames?: string[];
++	/** Keep codemode and deferred tools nested-only even when selected explicitly or restored. */
++	restrictToolActivation?: boolean;
+ 	/**
+ 	 * Whether the initial tools come from the `defaultTools` setting. When true, a resumed session
+ 	 * replaces them with the loadout its transcript records, with `defaultToolModifiers` applied, and
+@@ -495,6 +498,7 @@ export class AgentSession {
+ 	private _cwd: string;
+ 	private _extensionRunnerRef?: { current?: ExtensionRunner };
+ 	private _initialActiveToolNames?: string[];
++	private readonly _restrictToolActivation: boolean;
+ 	/**
+ 	 * Tools of the restored or reloaded loadout that are not registered yet, such as tools of MCP
+ 	 * servers that are still connecting. They are activated when they are registered, and dropped when
+@@ -514,6 +518,7 @@ export class AgentSession {
  	private _allowlistFiltersMcp = false;
  	private _excludedTools?: (name: string) => boolean;
  	private _baseToolsOverride?: Record<string, AgentTool>;
@@ -180,7 +199,7 @@ index d4c371c75963a8afe1c3a6dd611bd1143a092ded..7912c7f22da35ddec9b8244cf492df9b
  	private _sessionStartEvent: SessionStartEvent;
  	private _extensionUIContext?: ExtensionUIContext;
  	private _extensionMode: ExtensionMode = "print";
-@@ -549,6 +551,7 @@ export class AgentSession {
+@@ -550,6 +555,7 @@ export class AgentSession {
  		this._resourceLoader = config.resourceLoader;
  		this._customTools = config.customTools ?? [];
  		this._cwd = config.cwd;
@@ -188,7 +207,43 @@ index d4c371c75963a8afe1c3a6dd611bd1143a092ded..7912c7f22da35ddec9b8244cf492df9b
  		this._modelRuntime = config.modelRuntime;
  		this._cacheWarmer = config.cacheWarmer;
  		if (this._cacheWarmer) {
-@@ -3888,6 +3891,8 @@ export class AgentSession {
+@@ -557,6 +563,7 @@ export class AgentSession {
+ 		}
+ 		this._extensionRunnerRef = config.extensionRunnerRef;
+ 		this._initialActiveToolNames = config.initialActiveToolNames;
++		this._restrictToolActivation = config.restrictToolActivation ?? false;
+ 		this._usesDefaultTools = config.usesDefaultTools ?? false;
+ 		this._defaultToolModifiers = config.defaultToolModifiers ?? [];
+ 		if (config.allowedToolNames) {
+@@ -1711,6 +1718,7 @@ export class AgentSession {
+ 	 * to tools restored from the transcript or set by extensions.
+ 	 */
+ 	private _isActivatable(name: string): boolean {
++		if (this._restrictToolActivation && !this._isDeclarable(name)) return false;
+ 		if (!this._allowedTools || this._allowedTools(name) || !isMcpToolName(name)) return true;
+ 		return this._getToolExposure(name) !== "direct" && this._toolRegistry.has("tool_search");
+ 	}
+@@ -1946,12 +1954,16 @@ export class AgentSession {
+ 		this.agent.transformContext = async (messages, signal) => {
+ 			const transformed = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
+ 			const hidden = this._hiddenDeclarations;
+-			if (hidden.size === 0) return transformed;
++			// Transports can replay earlier declarations in place, even after a removal. Keep stale
++			// schemas from a previous loadout out of managed requests without changing the transcript.
++			const active = this._restrictToolActivation ? new Set(this.getActiveToolNames()) : undefined;
++			if (!active && hidden.size === 0) return transformed;
++			const visible = (tool: { name: string }) => !hidden.has(tool.name) && (!active || active.has(tool.name));
+ 			return transformed.map((message) => {
+ 				if (message.role !== "system" || (!message.toolsAdded && !message.toolsRemoved)) return message;
+ 				const { toolsAdded, toolsRemoved, ...rest } = message;
+-				const added = toolsAdded?.filter((tool) => !hidden.has(tool.name)) ?? [];
+-				const removed = toolsRemoved?.filter((tool) => !hidden.has(tool.name)) ?? [];
++				const added = toolsAdded?.filter(visible) ?? [];
++				const removed = toolsRemoved?.filter(visible) ?? [];
+ 				return {
+ 					...rest,
+ 					...(added.length > 0 ? { toolsAdded: added } : {}),
+@@ -3945,6 +3957,8 @@ export class AgentSession {
  			throw new Error("Wait for compaction to finish before reloading.");
  		}
  
@@ -198,7 +253,7 @@ index d4c371c75963a8afe1c3a6dd611bd1143a092ded..7912c7f22da35ddec9b8244cf492df9b
  		const previousFlagValues = oldRunner.getFlagValues();
  		await emitSessionShutdownEvent(oldRunner, { type: "session_shutdown", reason: "reload" });
 diff --git a/packages/coding-agent/src/core/package-manager.ts b/packages/coding-agent/src/core/package-manager.ts
-index 8543d012d7ee99b72dbad0a9d04cede2bdc89d1a..90e24eabdb14c5cf6a06aa4f2ac6f659c71394c1 100644
+index ae7c749af710294e518d0bca9216e27c3c775cb6..4a052364f3fe6589b4574e6cca18fd6f29a7ccc5 100644
 --- a/packages/coding-agent/src/core/package-manager.ts
 +++ b/packages/coding-agent/src/core/package-manager.ts
 @@ -192,6 +192,8 @@ interface PackageManagerOptions {
@@ -256,10 +311,10 @@ index 8543d012d7ee99b72dbad0a9d04cede2bdc89d1a..90e24eabdb14c5cf6a06aa4f2ac6f659
  		// Built-in extensions are enabled unless the user `extensions` setting excludes them, for example
  		// with `-builtin:mcp`. A matching `+`, `-`, or `!` entry in the project setting overrides that.
 diff --git a/packages/coding-agent/src/core/resource-loader.ts b/packages/coding-agent/src/core/resource-loader.ts
-index 632ceeee11404b66c4b276ffefeac6de8b889daf..bb835561de33a8e7fe97a2948fb7cbff14d53a32 100644
+index 120ba7baf8bf5253ddade16feb125874108d4270..e1c877f2631a53d9b8cc2734961ecec324a20019 100644
 --- a/packages/coding-agent/src/core/resource-loader.ts
 +++ b/packages/coding-agent/src/core/resource-loader.ts
-@@ -314,6 +314,8 @@ export interface DefaultResourceLoaderOptions {
+@@ -320,6 +320,8 @@ export interface DefaultResourceLoaderOptions {
  	onPackageProgress?: ProgressCallback;
  	additionalExtensionPaths?: string[];
  	additionalSkillPaths?: string[];
@@ -268,7 +323,7 @@ index 632ceeee11404b66c4b276ffefeac6de8b889daf..bb835561de33a8e7fe97a2948fb7cbff
  	additionalPromptTemplatePaths?: string[];
  	additionalThemePaths?: string[];
  	extensionFactories?: InlineExtension[];
-@@ -420,6 +422,7 @@ export class DefaultResourceLoader implements ResourceLoader {
+@@ -426,6 +428,7 @@ export class DefaultResourceLoader implements ResourceLoader {
  			settingsManager: this.settingsManager,
  			builtinExtensions: [...this.builtinExtensions.keys()],
  			commandOutput: options.packageCommandOutput,
@@ -276,7 +331,7 @@ index 632ceeee11404b66c4b276ffefeac6de8b889daf..bb835561de33a8e7fe97a2948fb7cbff
  		});
  		this.packageManager.setProgressCallback(options.onPackageProgress);
  		this.additionalExtensionPaths = options.additionalExtensionPaths ?? [];
-@@ -595,7 +598,15 @@ export class DefaultResourceLoader implements ResourceLoader {
+@@ -601,7 +604,15 @@ export class DefaultResourceLoader implements ResourceLoader {
  		const enabledPrompts = getEnabledPaths(resolvedPaths.prompts);
  		const enabledThemes = getEnabledPaths(resolvedPaths.themes);
  
@@ -293,7 +348,7 @@ index 632ceeee11404b66c4b276ffefeac6de8b889daf..bb835561de33a8e7fe97a2948fb7cbff
  
  		// Add CLI paths metadata
  		for (const r of cliExtensionPaths.extensions) {
-@@ -638,7 +649,10 @@ export class DefaultResourceLoader implements ResourceLoader {
+@@ -644,7 +655,10 @@ export class DefaultResourceLoader implements ResourceLoader {
  
  		const skillPaths = this.noSkills
  			? this.mergePaths(cliEnabledSkills, this.additionalSkillPaths)
@@ -306,10 +361,10 @@ index 632ceeee11404b66c4b276ffefeac6de8b889daf..bb835561de33a8e7fe97a2948fb7cbff
  		this.lastSkillPaths = skillPaths;
  		this.updateSkillsFromPaths(skillPaths, metadataByPath);
 diff --git a/packages/coding-agent/src/core/sdk.ts b/packages/coding-agent/src/core/sdk.ts
-index bd5779f93634bcc84bcc98f3711077370094bb78..1adcf38be36cc562cd5912161d42455b84c6afe6 100644
+index 185bcb95ed2ccdf9deeea755d42f90831e11e0fb..3eceb4d9feb1358b22d6e335da012be05dfdd7f5 100644
 --- a/packages/coding-agent/src/core/sdk.ts
 +++ b/packages/coding-agent/src/core/sdk.ts
-@@ -48,6 +48,8 @@ setDefaultStreamFn(streamSimple);
+@@ -49,6 +49,8 @@ setDefaultStreamFn(streamSimple);
  export interface CreateAgentSessionOptions {
  	/** Working directory for project-local discovery. Default: process.cwd() */
  	cwd?: string;
@@ -318,16 +373,18 @@ index bd5779f93634bcc84bcc98f3711077370094bb78..1adcf38be36cc562cd5912161d42455b
  	/** Global config directory. Default: ~/.pi/agent */
  	agentDir?: string;
  
-@@ -69,6 +71,8 @@ export interface CreateAgentSessionOptions {
+@@ -70,6 +72,10 @@ export interface CreateAgentSessionOptions {
  	 *   but keep extension/custom tools enabled
  	 */
  	noTools?: "all" | "builtin";
 +	/** Register stock tool definitions. False leaves only extension/custom tools. Defaults to true. */
 +	includeBuiltinTools?: boolean;
++	/** Limit model declarations to direct and model-only tools, including on resume. */
++	restrictToolActivation?: boolean;
  	/**
  	 * Optional allowlist of tool names or patterns, where `*` matches any characters.
  	 *
-@@ -190,6 +194,8 @@ function getDefaultAgentDir(): string {
+@@ -191,6 +197,8 @@ function getDefaultAgentDir(): string {
   */
  export async function createAgentSession(options: CreateAgentSessionOptions = {}): Promise<CreateAgentSessionResult> {
  	const cwd = resolvePath(options.cwd ?? options.sessionManager?.getCwd() ?? process.cwd());
@@ -336,7 +393,7 @@ index bd5779f93634bcc84bcc98f3711077370094bb78..1adcf38be36cc562cd5912161d42455b
  	const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
  	let resourceLoader = options.resourceLoader;
  
-@@ -457,9 +463,11 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
+@@ -450,9 +458,12 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
  		sessionManager,
  		settingsManager,
  		cwd,
@@ -345,14 +402,15 @@ index bd5779f93634bcc84bcc98f3711077370094bb78..1adcf38be36cc562cd5912161d42455b
  		resourceLoader,
  		customTools: options.customTools,
 +		baseToolsOverride: options.includeBuiltinTools === false ? {} : undefined,
++		restrictToolActivation: options.restrictToolActivation,
  		modelRuntime,
  		cacheWarmer,
  		initialActiveToolNames,
 diff --git a/packages/coding-agent/src/core/settings-manager.ts b/packages/coding-agent/src/core/settings-manager.ts
-index 2505bb03279894f6eeaa2f977a84ee9f67b5d785..97c2c4bf5f96e90a1306e7e08446c5dcf381326b 100644
+index e91adfbb05be820ee1a6e048cca6c4210a81dac7..841fe335849d7c57aabde65e79259d1f8603b45f 100644
 --- a/packages/coding-agent/src/core/settings-manager.ts
 +++ b/packages/coding-agent/src/core/settings-manager.ts
-@@ -954,10 +954,17 @@ export class SettingsManager {
+@@ -964,10 +964,17 @@ export class SettingsManager {
  		this.save();
  	}
  
@@ -384,10 +442,10 @@ index 97b2caa6f5c5109118b3cb58f19c580fb3c895a4..348588734150ac350e031983c8116720
  	{ name: "copy", description: "Copy last agent message to clipboard" },
  	{ name: "name", description: "Set session display name" },
 diff --git a/packages/coding-agent/src/index.ts b/packages/coding-agent/src/index.ts
-index 935e593adef7cdc3d8c28e76b372a592924ae84e..1963608f625ed1949d89b0f602362629d54b932c 100644
+index bdf46907fc7540f6406e2f86efb9da73b9ea0cd3..ffa1dbf51edac4d9f066b2986d6fcfbdea001d71 100644
 --- a/packages/coding-agent/src/index.ts
 +++ b/packages/coding-agent/src/index.ts
-@@ -239,6 +239,8 @@ export {
+@@ -241,6 +241,8 @@ export {
  	type CredentialSynchronizationOperation,
  	ModelRuntime,
  	type ModelRuntimeAuthOverrides,
@@ -397,7 +455,7 @@ index 935e593adef7cdc3d8c28e76b372a592924ae84e..1963608f625ed1949d89b0f602362629
  export type {
  	PackageInstallFailure,
 diff --git a/packages/coding-agent/src/main.ts b/packages/coding-agent/src/main.ts
-index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125f3cd3da5 100644
+index f0cf810a4fbe1babfd86c2e8e6bcc651638a8118..7833b3295d9ad5ecb8fd8d7899b8d9fc4d3823de 100644
 --- a/packages/coding-agent/src/main.ts
 +++ b/packages/coding-agent/src/main.ts
 @@ -11,12 +11,7 @@ import { setCapabilityOverrides, takeProgramResumeToken } from "@earendil-works/
@@ -437,7 +495,35 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  import { initTheme, setThemeJsonValidator, stopThemeWatcher } from "./modes/interactive/theme/theme.ts";
  import { validateThemeJson } from "./modes/interactive/theme/theme-schema.ts";
  import { cleanupManagedInstall, handleConfigCommand, handlePackageCommand } from "./package-manager-cli.ts";
-@@ -163,7 +158,10 @@ async function runAuthLogoutCommand(args: string[]): Promise<number> {
+@@ -128,13 +123,13 @@ function isPlainRuntimeMetadataCommand(parsed: Args): boolean {
+ 	return !parsed.print && parsed.mode === undefined && (parsed.help === true || parsed.listModels !== undefined);
+ }
+ 
+-async function runAuthLoginCommand(args: string[]): Promise<number> {
++async function runAuthLoginCommand(args: string[], createModelRuntime: ModelRuntimeFactory): Promise<number> {
+ 	const cwd = process.cwd();
+ 	const agentDir = getAgentDir();
+ 	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+ 	applyHttpProxySettings(settingsManager.getGlobalSettings().httpProxy);
+ 	configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs());
+-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });
++	const modelRuntime = await createModelRuntime({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });
+ 
+ 	const controller = new AbortController();
+ 	const interrupt = () => controller.abort();
+@@ -153,9 +148,9 @@ async function runAuthLoginCommand(args: string[]): Promise<number> {
+ 	}
+ }
+ 
+-async function runAuthLogoutCommand(args: string[]): Promise<number> {
++async function runAuthLogoutCommand(args: string[], createModelRuntime: ModelRuntimeFactory): Promise<number> {
+ 	const signal = AbortSignal.timeout(15_000);
+-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal });
++	const modelRuntime = await createModelRuntime({ allowModelNetwork: false, signal });
+ 	return runAuthLogout(args, {
+ 		modelRuntime,
+ 		terminal: { write: (line) => console.log(line), error: (line) => console.error(line) },
+@@ -163,18 +158,27 @@ async function runAuthLogoutCommand(args: string[]): Promise<number> {
  	});
  }
  
@@ -449,7 +535,26 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  	if (isAuthCommandHelp(args)) {
  		printAuthCommandHelp();
  		return true;
-@@ -197,13 +195,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+ 	}
+ 	if (args[0] === "auth" && args[1] === "login") {
+ 		// main() already applied --offline.
+-		process.exitCode = await runAuthLoginCommand(args.slice(2).filter((arg) => arg !== "--offline"));
++		process.exitCode = await runAuthLoginCommand(
++			args.slice(2).filter((arg) => arg !== "--offline"),
++			createModelRuntime,
++		);
+ 		return true;
+ 	}
+ 	if (args[0] === "auth" && args[1] === "logout") {
+-		process.exitCode = await runAuthLogoutCommand(args.slice(2).filter((arg) => arg !== "--offline"));
++		process.exitCode = await runAuthLogoutCommand(
++			args.slice(2).filter((arg) => arg !== "--offline"),
++			createModelRuntime,
++		);
+ 		return true;
+ 	}
+ 
+@@ -197,13 +201,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		process.exitCode = 1;
  		return true;
  	}
@@ -465,7 +570,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  			const credential = await resolveCredentialForPrint(
  				parsed,
  				modelRuntime,
-@@ -219,11 +218,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+@@ -219,11 +224,14 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		let result: AuthCheckResult;
  		let credential: string | undefined;
  		try {
@@ -483,7 +588,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  					refresh: !command.noRefresh,
  				});
  				if (!credential) {
-@@ -246,6 +248,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
+@@ -246,6 +254,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
  		const message = error instanceof AuthCommandError ? error.message : "Failed to resolve credential";
  		console.error(chalk.red(`Error: ${message}`));
  		process.exitCode = command.kind === "check" ? 2 : 1;
@@ -492,7 +597,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  	}
  	return true;
  }
-@@ -600,19 +604,53 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
+@@ -600,19 +610,55 @@ function resolveCliPaths(cwd: string, paths: string[] | undefined): string[] | u
  }
  
  export interface MainOptions {
@@ -517,6 +622,8 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
 +	defaultSkillPaths?: readonly string[];
 +	/** Register stock tool definitions. False leaves only extension/custom tools. Defaults to true. */
 +	includeBuiltinTools?: boolean;
++	/** Limit model declarations to direct and model-only tools, including on resume. */
++	restrictToolActivation?: boolean;
 +	createModelRuntime?: ModelRuntimeFactory;
 +	/** Reject a target workspace before reading its settings or resources. */
 +	validateSessionCwd?: (cwd: string) => void;
@@ -551,7 +658,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  	// Taken in every mode, before anything starts a child process: pi reports its own resume command, and
  	// shells, editors and extension processes it starts must not replace it or register commands that later
  	// run with the user's rights (OSC 7577).
-@@ -626,7 +664,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -626,7 +672,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.env.PI_SKIP_VERSION_CHECK = "1";
  	}
  
@@ -560,7 +667,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  		return;
  	}
  
-@@ -688,7 +726,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -688,7 +734,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	time("parseArgs");
  
  	if (parsed.version) {
@@ -569,7 +676,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  		process.exit(0);
  	}
  
-@@ -721,7 +759,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -721,7 +767,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	validateSessionIdFlags(parsed);
  
  	// Run migrations (pass cwd for project-local migrations)
@@ -580,7 +687,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  	time("runMigrations");
  
  	const startupSettingsManager = SettingsManager.create(cwd, agentDir);
-@@ -749,6 +789,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -749,6 +797,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		(envSessionDir ? expandTildePath(envSessionDir) : undefined) ??
  		startupSettingsManager.getSessionDir();
  	let sessionManager = await createSessionManager(parsed, cwd, sessionDir, startupSettingsManager);
@@ -588,7 +695,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  	const missingSessionCwdIssue = getMissingSessionCwdIssue(sessionManager, cwd);
  	if (missingSessionCwdIssue) {
  		if (appMode === "interactive") {
-@@ -814,6 +855,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -814,6 +863,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		sessionStartEvent,
  		projectTrustContext,
  	}) => {
@@ -597,7 +704,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  		const isInitialRuntime = sessionStartEvent === undefined;
  		const projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[] = [];
  		const cachedProjectTrust = projectTrustByCwd.get(cwd);
-@@ -824,10 +867,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -824,10 +875,18 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			? false
  			: (cachedProjectTrust ?? parsed.projectTrustOverride ?? trustStore.get(cwd) ?? !hasTrustRequiringResources);
  		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
@@ -616,7 +723,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  			modelRuntimeSignal: AbortSignal.timeout(15_000),
  			extensionFlagValues: parsed.unknownFlags,
  			resourceLoaderReloadOptions: shouldResolveProjectTrust
-@@ -859,6 +910,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -859,6 +918,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  				onPackageProgress,
  				additionalExtensionPaths: resolvedExtensionPaths,
  				additionalSkillPaths: resolvedSkillPaths,
@@ -624,17 +731,18 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
  				additionalThemePaths: resolvedThemePaths,
  				noExtensions: parsed.noExtensions,
-@@ -931,7 +983,9 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -952,7 +1012,10 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tools: sessionOptions.tools,
  			excludeTools: sessionOptions.excludeTools,
  			noTools: sessionOptions.noTools,
 +			includeBuiltinTools: options?.includeBuiltinTools,
++			restrictToolActivation: options?.restrictToolActivation,
  			customTools: sessionOptions.customTools,
 +			validateSessionCwd: options?.validateSessionCwd,
  		});
  		const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
  		if (created.session.model && cliThinkingOverride) {
-@@ -952,6 +1006,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -973,6 +1036,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  	};
  	time("createRuntime");
  	const runtime = await createAgentSessionRuntime(createRuntime, {
@@ -642,9 +750,9 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  		cwd: sessionManager.getCwd(),
  		agentDir,
  		sessionManager,
-@@ -986,6 +1041,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
- 		process.exit(0);
- 	}
+@@ -988,6 +1052,12 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+ 	]);
+ 	const hasRuntimeErrors = runtime.diagnostics.some((diagnostic) => diagnostic.type === "error");
  
 +	await options?.beforeRun?.({
 +		mode: appMode,
@@ -655,7 +763,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  	// Read piped stdin content (if any) - skip for RPC mode which uses stdin for JSON-RPC
  	let stdinContent: string | undefined;
  	if (appMode !== "rpc") {
-@@ -1029,6 +1090,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1031,6 +1101,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		process.exit(1);
  	}
  
@@ -664,7 +772,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  	// RPC refreshes catalogs here in the background; interactive mode starts its refresh after TUI initialization.
  	if (!offlineMode && appMode === "rpc") {
  		const controller = new AbortController();
-@@ -1041,10 +1104,14 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1043,10 +1115,14 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  
  	if (appMode === "rpc") {
  		printTimings();
@@ -680,7 +788,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  			migratedProviders,
  			startupDiagnostics,
  			// A fallback to another model is already in startupDiagnostics.
-@@ -1057,7 +1124,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1059,7 +1135,8 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  			tuiMode: parsed.tuiMode,
  			initialThemeSetting: parsed.useTheme,
  			programResumeToken,
@@ -690,7 +798,7 @@ index dbd72f52bf1341e02da397a12a9948f28f211cb0..14fb61967a17621037af6f22f8159125
  		});
  		if (startupBenchmark) {
  			await interactiveMode.init();
-@@ -1084,6 +1152,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
+@@ -1086,6 +1163,7 @@ export async function main(cliArgs: string[], options?: MainOptions) {
  		printTimings();
  		const exitCode = await runPrintMode(runtime, {
  			mode: toPrintOutputMode(appMode),
@@ -742,10 +850,10 @@ index 0000000000000000000000000000000000000000..b6f71facbb111da1cec86d886dabf861
 +	if (checkpoint && !isRegisteredCommand(session, text)) await checkpoint();
 +}
 diff --git a/packages/coding-agent/src/modes/interactive/components/footer.ts b/packages/coding-agent/src/modes/interactive/components/footer.ts
-index 8bb7b353e5b152ea375e3a4ef8ac0891a1a4f3a7..839ccb52b5110289ea9e928a0cfb762e9d7057c9 100644
+index 881833eb7cfeb7c89fc9ee852f7be1d88fe891ef..168b18bfdf1f10209f36525a71954bf9bd0a9329 100644
 --- a/packages/coding-agent/src/modes/interactive/components/footer.ts
 +++ b/packages/coding-agent/src/modes/interactive/components/footer.ts
-@@ -280,20 +280,26 @@ export class FooterComponent implements Component {
+@@ -276,20 +276,26 @@ export class FooterComponent implements Component {
  		// that end with a reset, which would clear an outer dim wrapper. So we dim the parts
  		// before and after the colored section independently.
  		const dimStatsLeft = theme.fg("dim", statsLeft);
@@ -785,7 +893,7 @@ index 8bb7b353e5b152ea375e3a4ef8ac0891a1a4f3a7..839ccb52b5110289ea9e928a0cfb762e
  		}
  
 diff --git a/packages/coding-agent/src/modes/interactive/components/settings-selector.ts b/packages/coding-agent/src/modes/interactive/components/settings-selector.ts
-index c40cbeb3f94e9e6ebba80f39a31b71f4f66db7af..942a7d3b45baa50222ea6c4eb5b342e7e68c10ae 100644
+index 7a6b4f69d3f6b3789d765ed64c84be503a792364..7f7b302a006b457f7f867b797236e2d3d3486266 100644
 --- a/packages/coding-agent/src/modes/interactive/components/settings-selector.ts
 +++ b/packages/coding-agent/src/modes/interactive/components/settings-selector.ts
 @@ -22,7 +22,6 @@ import {
@@ -804,7 +912,7 @@ index c40cbeb3f94e9e6ebba80f39a31b71f4f66db7af..942a7d3b45baa50222ea6c4eb5b342e7
  	httpIdleTimeoutMs: number;
  	cacheWarmingMode: CacheWarmingMode;
  	thinkingLevel: ThinkingLevel;
-@@ -113,7 +111,6 @@ export interface SettingsCallbacks {
+@@ -114,7 +112,6 @@ export interface SettingsCallbacks {
  	onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
  	onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
  	onTransportChange: (transport: Transport) => void;
@@ -812,7 +920,7 @@ index c40cbeb3f94e9e6ebba80f39a31b71f4f66db7af..942a7d3b45baa50222ea6c4eb5b342e7
  	onHttpIdleTimeoutMsChange: (timeoutMs: number) => void;
  	onCacheWarmingModeChange: (mode: CacheWarmingMode) => void;
  	onModelThinkingLevelChange: (provider: string, modelId: string, level: ThinkingLevel) => void;
-@@ -543,14 +540,6 @@ export class SettingsSelectorComponent extends Container {
+@@ -545,14 +542,6 @@ export class SettingsSelectorComponent extends Container {
  				currentValue: config.transport,
  				values: ["sse", "websocket", "websocket-cached", "auto"],
  			},
@@ -827,7 +935,7 @@ index c40cbeb3f94e9e6ebba80f39a31b71f4f66db7af..942a7d3b45baa50222ea6c4eb5b342e7
  			{
  				id: "http-idle-timeout",
  				label: "HTTP idle timeout",
-@@ -947,9 +936,6 @@ export class SettingsSelectorComponent extends Container {
+@@ -956,9 +945,6 @@ export class SettingsSelectorComponent extends Container {
  					case "transport":
  						callbacks.onTransportChange(newValue as Transport);
  						break;
@@ -838,18 +946,18 @@ index c40cbeb3f94e9e6ebba80f39a31b71f4f66db7af..942a7d3b45baa50222ea6c4eb5b342e7
  						const choice = HTTP_IDLE_TIMEOUT_CHOICES.find((item) => item.label === newValue);
  						if (choice) {
 diff --git a/packages/coding-agent/src/modes/interactive/interactive-mode.ts b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e23b35e1ba 100644
+index 114d7c1ef3f577ed3e6727dae247d1f9a87f4b68..6d5c052d204bcaa84c14f471337caa5ebf597ab0 100644
 --- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts
-@@ -203,7 +203,6 @@ import { refreshModelCatalogs } from "./model-catalog-refresh.ts";
- import { getModelSearchText } from "./model-search.ts";
+@@ -206,7 +206,6 @@ import { refreshModelCatalogs } from "./model-catalog-refresh.ts";
+ import { getModelSearchPenalty, getModelSearchText } from "./model-search.ts";
  import { ProgramResumeReporter } from "./program-resume-reporter.ts";
  import { type BlockedStatus, dialogBlockedStatus, ProgramStatusReporter } from "./program-status-reporter.ts";
 -import { shareSession } from "./session-share.ts";
  import {
  	getAvailableThemes,
  	getAvailableThemesWithPaths,
-@@ -364,13 +363,13 @@ function quoteIfNeeded(value: string): string {
+@@ -367,13 +366,13 @@ function quoteIfNeeded(value: string): string {
  }
  
  /** Arguments that open the session in a new process, or undefined while the session has no file to open. */
@@ -865,7 +973,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  	if (!usesDefaultAgentDir()) {
  		args.push("--agent-dir", resolvePath(getAgentDir()));
  	}
-@@ -385,9 +384,9 @@ function getResumeArgs(sessionManager: SessionManager): string[] | undefined {
+@@ -388,9 +387,9 @@ function getResumeArgs(sessionManager: SessionManager): string[] | undefined {
  }
  
  /** The resume command as shell text for the user to copy. */
@@ -877,7 +985,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  }
  
  /**
-@@ -399,8 +398,9 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
+@@ -402,8 +401,9 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
  export function getProgramResumeCommand(
  	sessionManager: SessionManager,
  	resumeFlags: readonly string[],
@@ -888,7 +996,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  	if (!argv) return undefined;
  	const cwd = sessionManager.getCwd();
  	// pi never changes its working directory, so it is still the one the flags were typed in.
-@@ -484,10 +484,24 @@ function formatLoginProviderCompletionDescription(provider: LoginProviderComplet
+@@ -490,10 +490,24 @@ function formatLoginProviderCompletionDescription(provider: LoginProviderComplet
  	return provider.name === provider.id ? authTypes : `${provider.name} · ${authTypes}`;
  }
  
@@ -913,7 +1021,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  	/** Providers that were migrated to auth.json (shows warning) */
  	migratedProviders?: string[];
  	/** Diagnostics collected before the interactive TUI was initialized. */
-@@ -517,6 +531,8 @@ export interface InteractiveModeOptions {
+@@ -523,6 +537,8 @@ export interface InteractiveModeOptions {
  	programResumeToken?: string;
  	/** Restriction and resource flags as typed (`Args.resumeFlags`), repeated in the OSC 7577 resume command. */
  	programResumeFlags?: readonly string[];
@@ -922,7 +1030,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  }
  
  interface ExtensionChangelogUpdate {
-@@ -755,7 +771,12 @@ export class InteractiveMode {
+@@ -761,7 +777,12 @@ export class InteractiveMode {
  			this.programResume = new ProgramResumeReporter(
  				options.programResumeToken,
  				() => this.ui.terminal,
@@ -936,7 +1044,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  			);
  		}
  		this.runtimeHost.setBeforeSessionInvalidate(() => {
-@@ -1177,9 +1198,10 @@ export class InteractiveMode {
+@@ -1186,9 +1207,10 @@ export class InteractiveMode {
  			// "Pi vX" line instead, with the key hints below it.
  			const showLogo = supportsPiLogo();
  			const withLogo = (hints: string) => {
@@ -949,7 +1057,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  			};
  
  			// Build startup instructions using keybinding hint helpers
-@@ -1258,11 +1280,11 @@ export class InteractiveMode {
+@@ -1267,11 +1289,11 @@ export class InteractiveMode {
  
  		// Enable the remaining input handlers only after managed-tool setup completes.
  		this.setupKeyHandlers();
@@ -963,7 +1071,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  
  		// Render initial messages AFTER showing loaded resources
  		this.renderInitialMessages();
-@@ -1382,7 +1404,7 @@ export class InteractiveMode {
+@@ -1393,7 +1415,7 @@ export class InteractiveMode {
  		void this.maybeWarnAboutAnthropicSubscriptionAuth();
  
  		// Process initial messages
@@ -972,7 +1080,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  			try {
  				await this.session.prompt(initialMessage, { images: initialImages });
  			} catch (error: unknown) {
-@@ -1393,6 +1415,7 @@ export class InteractiveMode {
+@@ -1404,6 +1426,7 @@ export class InteractiveMode {
  
  		if (initialMessages) {
  			for (const message of initialMessages) {
@@ -980,7 +1088,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  				try {
  					await this.session.prompt(message);
  				} catch (error: unknown) {
-@@ -1488,6 +1511,9 @@ export class InteractiveMode {
+@@ -1499,6 +1522,9 @@ export class InteractiveMode {
  		if (this.session.state.messages.length > 0) {
  			return undefined;
  		}
@@ -990,7 +1098,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  
  		const lastVersion = this.settingsManager.getLastChangelogVersion();
  		const changelogPath = getChangelogPath();
-@@ -2433,7 +2459,7 @@ export class InteractiveMode {
+@@ -2446,7 +2472,7 @@ export class InteractiveMode {
  			change.kind === "updated"
  				? `${APP_NAME} was updated to ${change.version} while this session was running (${VERSION})`
  				: `The ${APP_NAME} installation this session runs from was removed or replaced`;
@@ -999,7 +1107,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  		const restart = resumeCommand
  			? `Restart with \`${resumeCommand}\` to continue this session.`
  			: `Restart ${APP_NAME}.`;
-@@ -3471,7 +3497,7 @@ export class InteractiveMode {
+@@ -3486,7 +3512,7 @@ export class InteractiveMode {
  				this.editor.setText("");
  				return;
  			}
@@ -1008,7 +1116,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  				await this.handleShareCommand();
  				this.editor.setText("");
  				return;
-@@ -3600,6 +3626,8 @@ export class InteractiveMode {
+@@ -3620,6 +3646,8 @@ export class InteractiveMode {
  				}
  			}
  
@@ -1017,7 +1125,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  			// Queue input during compaction (extension commands execute immediately)
  			if (this.session.isCompacting) {
  				if (this.isExtensionCommand(text)) {
-@@ -4578,9 +4606,37 @@ export class InteractiveMode {
+@@ -4620,9 +4648,37 @@ export class InteractiveMode {
  	 */
  	private isShuttingDown = false;
  	private terminalLost = false;
@@ -1055,7 +1163,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  		this.isShuttingDown = true;
  		// Keep signal handlers registered until terminal cleanup has completed.
  		// `signal-exit` checks the listener list during the same SIGTERM/SIGHUP
-@@ -4600,7 +4656,7 @@ export class InteractiveMode {
+@@ -4642,7 +4698,7 @@ export class InteractiveMode {
  			this.stop();
  			await flushStdout();
  			killTrackedDetachedChildren();
@@ -1064,7 +1172,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  		}
  
  		// Interactive quit (Ctrl+D, Ctrl+C, /quit, extension shutdown()). Stop the
-@@ -4616,7 +4672,7 @@ export class InteractiveMode {
+@@ -4658,7 +4714,7 @@ export class InteractiveMode {
  		this.stop();
  		await this.runtimeHost.dispose();
  
@@ -1073,7 +1181,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  		if (resumeCommand) {
  			// Own line so the command can be selected with a triple-click (#12237).
  			process.stdout.write(`${chalk.dim("To resume this session:")}\n${resumeCommand}\n`);
-@@ -4626,7 +4682,7 @@ export class InteractiveMode {
+@@ -4668,7 +4724,7 @@ export class InteractiveMode {
  		// dispose() only starts killing a running `!` command, which on Windows loses the race with
  		// exit. After the last await, so it also catches a shell spawned after the abort.
  		killTrackedDetachedChildren();
@@ -1082,7 +1190,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  	}
  
  	/**
-@@ -4644,6 +4700,7 @@ export class InteractiveMode {
+@@ -4686,6 +4742,7 @@ export class InteractiveMode {
  	private handleTerminalLost(error: Error): void {
  		if (this.terminalLost) return;
  		this.terminalLost = true;
@@ -1090,7 +1198,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  		const exit = () => {
  			// dispose() only starts killing a running `!` command (see shutdown()).
  			killTrackedDetachedChildren();
-@@ -4797,6 +4854,8 @@ export class InteractiveMode {
+@@ -4839,6 +4896,8 @@ export class InteractiveMode {
  		const text = (this.editor.getExpandedText?.() ?? this.editor.getText()).trim();
  		if (!text) return;
  
@@ -1099,7 +1207,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  		// Queue input during compaction (extension commands execute immediately)
  		if (this.session.isCompacting) {
  			if (this.isExtensionCommand(text)) {
-@@ -5093,6 +5152,28 @@ export class InteractiveMode {
+@@ -5137,6 +5196,28 @@ export class InteractiveMode {
  		this.showStatus("Queued message for after compaction");
  	}
  
@@ -1128,7 +1236,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  	private isExtensionCommand(text: string): boolean {
  		if (!text.startsWith("/")) return false;
  
-@@ -5251,7 +5332,6 @@ export class InteractiveMode {
+@@ -5297,7 +5378,6 @@ export class InteractiveMode {
  					steeringMode: this.session.steeringMode,
  					followUpMode: this.session.followUpMode,
  					transport: this.settingsManager.getTransport(),
@@ -1136,7 +1244,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  					httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
  					cacheWarmingMode: this.settingsManager.getCacheWarmingMode(),
  					thinkingLevel: this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
-@@ -5322,9 +5402,6 @@ export class InteractiveMode {
+@@ -5369,9 +5449,6 @@ export class InteractiveMode {
  						this.settingsManager.setTransport(transport);
  						this.session.agent.transport = transport;
  					},
@@ -1146,7 +1254,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  					onHttpIdleTimeoutMsChange: (timeoutMs) => {
  						this.settingsManager.setHttpIdleTimeoutMs(timeoutMs);
  						configureHttpDispatcher(timeoutMs);
-@@ -6140,6 +6217,7 @@ export class InteractiveMode {
+@@ -6192,6 +6269,7 @@ export class InteractiveMode {
  	private getLoginProviderOptions(authType?: "oauth" | "api_key"): AuthSelectorProvider[] {
  		const options: AuthSelectorProvider[] = [];
  		for (const provider of this.session.modelRuntime.getProviders()) {
@@ -1154,7 +1262,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  			const authStatus = this.session.modelRuntime.getProviderAuthStatus(provider.id);
  			let status: AuthSelectorStatus | undefined;
  			if (authStatus.configured) {
-@@ -6176,6 +6254,7 @@ export class InteractiveMode {
+@@ -6228,6 +6306,7 @@ export class InteractiveMode {
  
  	private async getLogoutProviderOptions(): Promise<AuthSelectorProvider[]> {
  		return (await this.session.modelRuntime.listCredentials({ signal: AbortSignal.timeout(15_000) }))
@@ -1162,7 +1270,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  			.map(({ providerId, type }): AuthSelectorProvider => {
  				const provider = this.session.modelRuntime.getProvider(providerId);
  				return {
-@@ -6947,14 +7026,7 @@ export class InteractiveMode {
+@@ -7030,14 +7109,7 @@ export class InteractiveMode {
  	}
  
  	private async handleShareCommand(): Promise<void> {
@@ -1178,7 +1286,7 @@ index 61da67353c3a67c92d473f1b57e0070927bc105b..794f74cc5e8983e818255118cb0222e2
  	}
  
  	private async handleBugCommand(hint: string | undefined): Promise<void> {
-@@ -7110,16 +7182,21 @@ export class InteractiveMode {
+@@ -7193,16 +7265,21 @@ export class InteractiveMode {
  	}
  
  	private handleChangelogCommand(): void {
@@ -1298,10 +1406,11 @@ index 213ce42d0f8e5a484405da7c1828409ee13f8481..b2af7fd8365c1fb86861cdff517c6025
  
  	/**
 diff --git a/packages/coding-agent/src/utils/tools-manager.ts b/packages/coding-agent/src/utils/tools-manager.ts
-index 3c8060625fa28197f7186cd3e2ab4f392641e512..025da90be3829bb6e8bcf7681096ca9aa56d44f1 100644
+index 800bc6f8f596ea060b891af22f04aeaf6a5fa1b1..b390044c0785583def9c4840f21692a84baed974 100644
 --- a/packages/coding-agent/src/utils/tools-manager.ts
 +++ b/packages/coding-agent/src/utils/tools-manager.ts
-@@ -1,7 +1,19 @@
+@@ -1,8 +1,20 @@
+ import { formatUserAgent } from "@earendil-works/pi-ai";
  import { type SpawnSyncReturns, spawnSync } from "child_process";
 -import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
 +import {
@@ -1323,7 +1432,7 @@ index 3c8060625fa28197f7186cd3e2ab4f392641e512..025da90be3829bb6e8bcf7681096ca9a
  import { Readable } from "stream";
  import { pipeline } from "stream/promises";
  import { getBinDir, VERSION } from "../config.ts";
-@@ -11,6 +23,31 @@ import { getPiUserAgent } from "./pi-user-agent.ts";
+@@ -11,6 +23,31 @@ import { fetchWithRetry } from "./management-http.ts";
  const NETWORK_TIMEOUT_MS = 10_000;
  const DOWNLOAD_TIMEOUT_MS = 120_000;
  
@@ -1688,11 +1797,11 @@ index 0000000000000000000000000000000000000000..0216c3b3a14bb685667dd8117d57817f
 +	});
 +});
 diff --git a/packages/coding-agent/test/footer-width.test.ts b/packages/coding-agent/test/footer-width.test.ts
-index 12c074d01075d8e1524519c856013f2dac21ea06..bad269520dc1e3477299c61b13565043109a5ac8 100644
+index ad489b3675689079ff3dbc1483c0b4c13ce07754..33798959ad7eaff5d964a4806d90c6c11b45b8bd 100644
 --- a/packages/coding-agent/test/footer-width.test.ts
 +++ b/packages/coding-agent/test/footer-width.test.ts
-@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
- import type { AgentSession } from "../src/core/agent-session.ts";
+@@ -4,7 +4,7 @@ import type { AgentSession } from "../src/core/agent-session.ts";
+ import { handleBillingResponse } from "../src/core/billing.ts";
  import type { ReadonlyFooterDataProvider } from "../src/core/footer-data-provider.ts";
  import { FooterComponent, formatCwdForFooter } from "../src/modes/interactive/components/footer.ts";
 -import { initTheme } from "../src/modes/interactive/theme/theme.ts";
@@ -1700,7 +1809,7 @@ index 12c074d01075d8e1524519c856013f2dac21ea06..bad269520dc1e3477299c61b13565043
  import { stripAnsi } from "../src/utils/ansi.ts";
  
  type AssistantUsage = {
-@@ -92,10 +92,10 @@ function createSession(options: {
+@@ -95,10 +95,10 @@ function createSession(options: {
  	return session as unknown as AgentSession;
  }
  
@@ -1713,7 +1822,7 @@ index 12c074d01075d8e1524519c856013f2dac21ea06..bad269520dc1e3477299c61b13565043
  		getAvailableProviderCount: () => providerCount,
  		onBranchChange: (callback: () => void) => {
  			void callback;
-@@ -280,3 +280,101 @@ describe("FooterComponent width handling", () => {
+@@ -348,3 +348,101 @@ describe("FooterComponent width handling", () => {
  		expect(stats).not.toContain("(sub)");
  	});
  });
@@ -2178,10 +2287,10 @@ index 0000000000000000000000000000000000000000..8e1e77c8f4de499976a97f69192a493c
 +});
 diff --git a/packages/coding-agent/test/managed-main.test.ts b/packages/coding-agent/test/managed-main.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..022fe327bde47caea43296b5a89afd1d6caca390
+index 0000000000000000000000000000000000000000..e827b05d346067f0da2974cebec6a499f80aaef4
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-main.test.ts
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,190 @@
 +import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -2282,6 +2391,23 @@ index 0000000000000000000000000000000000000000..022fe327bde47caea43296b5a89afd1d
 +		},
 +	);
 +
++	test.each(["login", "logout"])(
++		"routes auth %s through the embedding runtime before credential access",
++		async (command) => {
++			const failure = new Error("No personal credential access");
++			const createModelRuntime = vi.fn<ModelRuntimeFactory>().mockRejectedValue(failure);
++			const native = vi.spyOn(ModelRuntime, "create").mockRejectedValue(new Error("Unexpected native runtime"));
++			await expect(main(["auth", command, "radius"], { createModelRuntime })).rejects.toBe(failure);
++			expect(createModelRuntime).toHaveBeenCalledExactlyOnceWith({
++				allowModelNetwork: false,
++				signal: expect.any(AbortSignal),
++			});
++			expect(native).not.toHaveBeenCalled();
++			expect(existsSync(join(agentDir, "auth.json"))).toBe(false);
++			expect(existsSync(join(agentDir, "mcp.json"))).toBe(false);
++		},
++	);
++
 +	test.each([false, true])(
 +		"only migrates personal credentials without an injected runtime: managed=%s",
 +		async (managed) => {
@@ -2357,7 +2483,7 @@ index 0000000000000000000000000000000000000000..022fe327bde47caea43296b5a89afd1d
 +});
 diff --git a/packages/coding-agent/test/managed-session-cwd.test.ts b/packages/coding-agent/test/managed-session-cwd.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..dfd71276beb9c2a716fa8d936775459c45e2a36c
+index 0000000000000000000000000000000000000000..8f73fd84ac6941eb1a8b69e98c924c9e6c4d42e5
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-session-cwd.test.ts
 @@ -0,0 +1,143 @@
@@ -2396,13 +2522,13 @@ index 0000000000000000000000000000000000000000..dfd71276beb9c2a716fa8d936775459c
 +	const path = join(root, "foreign.jsonl");
 +	writeFileSync(
 +		path,
-+		JSON.stringify({
++		`${JSON.stringify({
 +			type: "session",
 +			version: 3,
 +			id: "12345678-1234-4123-8123-123456789abc",
 +			timestamp: new Date().toISOString(),
 +			cwd: other,
-+		}) + "\n",
++		})}\n`,
 +	);
 +	const validateSessionCwd = vi.fn((candidate: string) => {
 +		if (candidate !== cwd) throw new Error("Workspace rejected");
@@ -3125,14 +3251,14 @@ index 0000000000000000000000000000000000000000..6ad83f39c2ba2cfd9ec756a2b542812a
 +});
 diff --git a/packages/coding-agent/test/managed-tools.test.ts b/packages/coding-agent/test/managed-tools.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d05c6d619c9f6371d8e3f26f6276b885b1b7784d
+index 0000000000000000000000000000000000000000..838e5c035fe7a6688b205fed762d13d545bd8f27
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-tools.test.ts
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,361 @@
 +import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
-+import { InMemoryModelsStore } from "@earendil-works/pi-ai";
++import { fauxAssistantMessage, fauxToolCall, getDeclaredTools, InMemoryModelsStore } from "@earendil-works/pi-ai";
 +import { Type } from "typebox";
 +import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 +import { createAgentSessionFromServices, createAgentSessionServices } from "../src/core/agent-session-services.ts";
@@ -3342,21 +3468,127 @@ index 0000000000000000000000000000000000000000..d05c6d619c9f6371d8e3f26f6276b885
 +		},
 +	);
 +
-+	test("forwards the embedding-only switch from main independently of user tool selections", async () => {
++	const script = "mcp__docs__vector";
++	const deferred = "mcp__docs__deferred";
++	const late = "mcp__docs__late";
++	const removed = "mcp__docs__removed";
++	const selected = ["bash", "codemode", script, deferred, late, removed];
++
++	test.each([
++		{ selection: "a recorded loadout", tools: undefined },
++		{ selection: "an explicit SDK or child loadout", tools: selected },
++		{ selection: "a wildcard", tools: ["*"] },
++	])("keeps managed nested tools out of declarations with $selection", async ({ tools }) => {
++		const sessionManager = SessionManager.inMemory(root);
++		sessionManager.appendMessage({
++			role: "system",
++			content: "",
++			toolsAdded: selected.map((name) => ({ name, description: name, parameters: Type.Object({}) })),
++			timestamp: Date.now(),
++		});
++		const services = await createAgentSessionServices({
++			cwd: root,
++			agentDir,
++			modelRuntime,
++			resourceLoaderOptions: {
++				noExtensions: true,
++				noSkills: true,
++				noContextFiles: true,
++				extensionFactories: [
++					(pi) => {
++						factory(pi);
++						pi.registerTool({ ...definition(script), exposure: "codemode" });
++						pi.registerTool({
++							...definition("codemode"),
++							exposure: "model-only",
++							execute: async (_id, _params, _signal, _update, ctx) => {
++								const calls = await Promise.all(selected.map((name) => ctx.executeTool(name, {})));
++								return {
++									content: [],
++									details: calls.filter((call) => !call.isError).map((call) => call.toolCall.name),
++								};
++							},
++						});
++					},
++				],
++			},
++		});
++		const { session } = await createAgentSessionFromServices({
++			services,
++			sessionManager,
++			tools,
++			includeBuiltinTools: false,
++			restrictToolActivation: true,
++		});
++		try {
++			await session.bindExtensions({});
++			session.agent.state.messages.push(fauxAssistantMessage(fauxToolCall("codemode", {})));
++			const check = async (active: string[], callable: string[]) => {
++				expect(session.getActiveToolNames().sort()).toEqual(active);
++				expect(session.getCallableToolNames().sort()).toEqual(callable);
++				const projected = await session.agent.transformContext!(session.messages);
++				expect(
++					getDeclaredTools(projected)
++						.map((tool) => tool.name)
++						.sort(),
++				).toEqual(active);
++				expect(getDeclaredTools(session.messages).map((tool) => tool.name)).toEqual(selected);
++				const runner = session.agent.state.tools.find((tool) => tool.name === "codemode")!;
++				const result = await runner.execute("script", {});
++				expect(result.details).toEqual(expect.arrayContaining(callable));
++				expect(result.details).toHaveLength(callable.length);
++			};
++			await check(["bash", "codemode"], ["bash", script]);
++			api.registerTool({ ...definition(deferred), exposure: "deferred" });
++			api.registerTool(definition(late));
++			await check(["bash", "codemode", late], ["bash", deferred, late, script]);
++			// A previously active tool can be demoted or withdrawn during rediscovery.
++			api.registerTool({ ...definition(late), exposure: "codemode" });
++			api.registerTool({ ...definition(deferred), exposure: "hidden" });
++			api.setActiveTools(selected);
++			await check(["bash", "codemode"], ["bash", late, script]);
++			await session.reload();
++			await check(["bash", "codemode"], ["bash", script]);
++		} finally {
++			session.dispose();
++		}
++	});
++
++	test("ordinary SDK sessions may still activate nested tools explicitly", async () => {
++		const services = await createAgentSessionServices({
++			cwd: root,
++			agentDir,
++			modelRuntime,
++			resourceLoaderOptions: { noExtensions: true, noSkills: true, noContextFiles: true },
++		});
++		const { session } = await createAgentSessionFromServices({
++			services,
++			sessionManager: SessionManager.inMemory(root),
++			tools: [script, deferred],
++			customTools: [
++				{ ...definition(script), exposure: "codemode" },
++				{ ...definition(deferred), exposure: "deferred" },
++			],
++		});
++		try {
++			expect(session.getActiveToolNames()).toEqual([script, deferred]);
++		} finally {
++			session.dispose();
++		}
++	});
++
++	test("forwards both embedding-only switches from main independently of user tool selections", async () => {
 +		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
 +		vi.stubEnv("PI_OFFLINE", "1");
-+		const stopped = new Error("Expected metadata exit");
-+		vi.spyOn(process, "exit").mockImplementation(() => {
-+			throw stopped;
-+		});
-+		vi.spyOn(process.stdout, "write").mockReturnValue(true);
++		const stopped = new Error("Stop after session creation");
 +		await expect(
 +			main(
 +				[
-+					"--help",
++					"--mode",
++					"rpc",
 +					"--no-builtin-tools",
 +					"--tools",
-+					"*",
++					`*,${script}`,
 +					"--no-session",
 +					"--no-extensions",
 +					"--no-skills",
@@ -3364,18 +3596,29 @@ index 0000000000000000000000000000000000000000..d05c6d619c9f6371d8e3f26f6276b885
 +				],
 +				{
 +					includeBuiltinTools: false,
++					restrictToolActivation: true,
 +					createModelRuntime: async () => modelRuntime,
-+					extensionFactories: [factory],
++					extensionFactories: [
++						(pi) => {
++							factory(pi);
++							pi.registerTool({ ...definition(script), exposure: "codemode" });
++						},
++					],
++					beforeRun: async () => {
++						throw stopped;
++					},
 +				},
 +			),
 +		).rejects.toBe(stopped);
++		expect(api.getActiveTools()).toEqual(["bash"]);
 +		api.registerTool(definition("mcp__docs__late"));
++		expect(api.getActiveTools()).toEqual(["bash", late]);
 +		assertNoStock();
 +	});
 +});
 diff --git a/packages/coding-agent/test/managed-version.test.ts b/packages/coding-agent/test/managed-version.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7b334d0b4d8ac5b4df285cde7cce2c8bae641795
+index 0000000000000000000000000000000000000000..866d7b6c56f4e3a3c3230a9f313a2c39671422b1
 --- /dev/null
 +++ b/packages/coding-agent/test/managed-version.test.ts
 @@ -0,0 +1,99 @@
@@ -3400,7 +3643,7 @@ index 0000000000000000000000000000000000000000..7b334d0b4d8ac5b4df285cde7cce2c8b
 +	vi.unstubAllEnvs();
 +	rmSync(agentDir, { recursive: true, force: true });
 +});
-+test.each([undefined, "1.8.0+ps.0.14.0", "1.8.0+ps.0.14.0.dev.g1234567"])(
++test.each([undefined, "1.11.0+ps.0.14.0", "1.11.0+ps.0.14.0.dev.g1234567"])(
 +	"version output accepts a presentation override: %s",
 +	async (displayVersion) => {
 +		const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -3410,7 +3653,7 @@ index 0000000000000000000000000000000000000000..7b334d0b4d8ac5b4df285cde7cce2c8b
 +		});
 +		await expect(main(["--version"], displayVersion === undefined ? {} : { displayVersion })).rejects.toBe(exit);
 +		expect(log).toHaveBeenCalledExactlyOnceWith(displayVersion ?? VERSION);
-+		expect(VERSION).toBe("1.8.0");
++		expect(VERSION).toBe("1.11.0");
 +	},
 +);
 +
@@ -3642,10 +3885,10 @@ index fb9ff1888fdf5bb83771d8dc1e66f3e85934bdd0..b41e2ee87853c61d526ce47c7cdf88dc
 +	);
 +});
 diff --git a/packages/coding-agent/test/settings-manager.test.ts b/packages/coding-agent/test/settings-manager.test.ts
-index fa25f7837eb332d72b18b22ede6a400a63e9f8f6..4110074d57ed314c21d4cb9c2a77b53576849e98 100644
+index ad84903a73ad48d6fd108211df9a6a91063439b0..428530e89b55d3553755b079771094d287d1deab 100644
 --- a/packages/coding-agent/test/settings-manager.test.ts
 +++ b/packages/coding-agent/test/settings-manager.test.ts
-@@ -473,6 +473,23 @@ describe("SettingsManager", () => {
+@@ -492,6 +492,23 @@ describe("SettingsManager", () => {
  	});
  
  	describe("cacheWarming", () => {

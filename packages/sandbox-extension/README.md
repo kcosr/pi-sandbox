@@ -25,7 +25,7 @@ npm run build:extensions
 npm pack ./packages/sandbox-extension
 ```
 
-Install the resulting tarball alongside ordinary Pi **1.8.0**. Its public Pi
+Install the resulting tarball alongside ordinary Pi **1.11.0**. Its public Pi
 peer dependencies must resolve to that version. No private repository, adjacent
 source checkout or second bundled Pi SDK is required.
 
@@ -165,7 +165,9 @@ Built artifacts include declarations, the worker, license and provenance. Run
 tarball with stock Pi under Node/Bun, using Bubblewrap on Linux, Seatbelt on macOS, and direct execution.
 The package includes ordinary tool UI rendering, command output streaming and
 cancellation. It does not provide interactive terminal sessions or a VM controller.
-File-tool cards keep absolute paths intact. Explicit `~` and `~/...` arguments
+File tools preserve leading `@` characters and Unicode spaces literally. For
+example, `@types/x` and `types/x` are distinct paths. File-tool cards keep
+absolute paths intact. Explicit `~` and `~/...` arguments
 are labelled `tool home`, referring to the executor's home rather than the Pi
 process's home. They do not link to a host file or resolve against a different
 executor when displaying session history. Call rendering preserves read ranges,

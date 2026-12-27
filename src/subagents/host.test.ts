@@ -161,6 +161,7 @@ describe("managed subagent host", () => {
     expect(options).toMatchObject({
       modelRuntime: f.runtime,
       includeBuiltinTools: false,
+      restrictToolActivation: true,
       cwd: f.request.cwd,
     });
     expect(options.resourceLoader!.getSkills().skills).toEqual([]);

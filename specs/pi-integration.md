@@ -9,13 +9,13 @@ those patches to be reimplemented.
 
 `pi-source.lock.json` records the only admitted upstream source:
 
-| Field                  | Pinned value                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------- |
-| Version                | `1.8.0`                                                                                |
-| Tag                    | `v1.8.0`                                                                               |
-| Commit                 | `867444aa64f64a5dd69efe74a620530fa5fd37ea`                                             |
-| Source archive         | `https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-1.8.0-source.tar.gz` |
-| Source archive SHA-256 | `ab0e8903c835ef4631e341049cefb4fd713cd1aaf6a5a3bb783a4b0d7f637d6e`                     |
+| Field                  | Pinned value                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| Version                | `1.11.0`                                                                                 |
+| Tag                    | `v1.11.0`                                                                                |
+| Commit                 | `968e93846beaa5c881d32ed95dd8b7be072e323f`                                               |
+| Source archive         | `https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-1.11.0-source.tar.gz` |
+| Source archive SHA-256 | `74f2987a961c9ae631f22d1d739eecad8f3091da66e6aee44eb96e3c8ce09374`                       |
 
 The build may download that archive or accept the identical archive from a
 local path. It must verify the SHA-256 digest before extraction. It extracts Pi
@@ -31,8 +31,8 @@ pre-1.0 API or launch compatibility paths.
 ## Product boundary
 
 The managed application's `--version` output and TUI header display the pinned
-Pi version followed by the product identity, for example `1.8.0+ps.0.15.1` for
-a clean checkout at product tag `v0.15.1`. Untagged Git builds append
+Pi version followed by the product identity (`<pi-version>+ps.<product-version>`).
+Untagged Git builds append
 `.dev.g<short-sha>` and modified builds append `.dirty`; source execution or
 application builds without Git metadata use `.dev.source`. The full release
 builder requires Git metadata for source provenance. Compute and embed Git
@@ -294,7 +294,7 @@ source, identity and deployment contract.
 Keep the patch series as small and generic as practical. Only supported managed
 features and their admission boundaries justify downstream patches. Do not add
 repairs for native providers or other integrations excluded from the managed
-product. Against Pi 1.8.0 the
+product. Against Pi 1.11.0 the
 ordered series has three subject patches:
 
 | Patch                             | Integration responsibility                                                                                                                     |
@@ -306,9 +306,9 @@ ordered series has three subject patches:
 Together they provide these seams:
 
 1. `main()` accepts a caller-provided model-runtime factory and consistently
-   uses it for interactive startup and every retained authentication path,
-   including read-only credential inspection. The managed launcher rejects native
-   `auth login`/`auth logout` before calling Pi; ordinary Pi retains its native handlers.
+   uses it for interactive startup and every authentication path, including
+   read-only credential inspection, login and logout. The managed launcher rejects
+   `auth login`/`auth logout` before calling Pi. Ordinary Pi keeps its native handlers.
    Startup with an embedding-owned model runtime skips personal credential migration
    while preserving the other user-state migrations.
    Its embedding-only `includeBuiltinTools` option defaults to true for ordinary
@@ -319,6 +319,10 @@ Together they provide these seams:
    wildcard tool selections followed by late tool registration, including
    unsupported `powershell` and policy-disabled replacement tools. Review new
    upstream tools explicitly instead of relying on a fixed built-in inventory.
+   Set `restrictToolActivation: true` in managed main and SDK sessions.
+   Only direct and model-only tools may appear in model declarations. Enforce this on explicit
+   selections, refresh, reload and transcript replay, including earlier
+   sessions that declared a now-indirect tool.
 2. Model-runtime construction can exclude the internal provider/model catalog
    for every model type, including chat, image, and classifier models, without
    preventing explicitly configured providers from using Pi's trusted provider
@@ -385,7 +389,7 @@ Together they provide these seams:
     resources have lower priority than ordinary user/project/package resources;
     identify them using both source and origin so a package named `default`
     remains ordinary. Preserve disabled first entries during literal/canonical
-    path deduplication using Pi 1.8.0's `getResourcePathKey`. Load enabled defaults
+    path deduplication using Pi 1.11.0's `getResourcePathKey`. Load enabled defaults
     after explicit `additionalSkillPaths`, so personal names win. `noSkills`
     suppresses defaults while explicit paths keep native behavior. Retain roots
     on reload and every session recreation without changing project trust.
@@ -410,9 +414,15 @@ Together they provide these seams:
 13. `0003-managed-model-auth.patch` adds a strict object model source and
     authoritative environment/auth policy. Object refresh never reads model files.
     Configured-only runtimes have no native provider base, no credential-file
-    backend and no personal login/logout. Native credential inspection resolves
+    backend and no personal login/logout. Exclude the full provider list,
+    including Google AI Ultra registered separately from `builtinProviders()`.
+    Validate command expressions in all override headers, including image
+    and classifier overrides. Native credential inspection resolves
     only administrative keys/headers; SDK/runtime overrides are rejected before
-    effects. Compatible OpenAI completions/responses SDK construction must not
+    effects. Authoritative runtimes reject provider and virtual model registration
+    and disable network discovery on refresh. Registry header lookups use the
+    captured environment even if model authentication is unavailable.
+    Compatible OpenAI completions/responses SDK construction must not
     repair missing values with ambient keys, account IDs or custom headers.
     Test real compatible API dispatch with fake transports, including hostile
     ambient values and configured username headers. Reject unsupported model APIs
@@ -470,12 +480,17 @@ RPC, before stdin consumption and theme initialization, as well as the absence
 of maintenance for metadata and authentication exits. Cover selected-session
 access and effective custom session storage without adding cleanup logic to Pi.
 
-Preserve Pi 1.8.0's run-start semantics: `before_agent_start` covers user and
+Preserve Pi 1.11.0's run-start semantics: `before_agent_start` covers user and
 extension-triggered custom-message runs. Managed prompt guidance uses their
 shared system-prompt options without assuming a user `prompt`. A starting run
 is busy; queued messages join that run, and cancellation during setup reaches
 the run. Preserve print mode's nonzero exit for a final answer truncated at the
 output-token limit. Test these upstream behaviors against the patched source.
+
+Keep leading `@` and Unicode spaces literal in file-tool arguments. Display,
+approval, audit, same-file coordination and execution must refer to the same
+path. Only bare `~` and a leading `~/` select the executor's home. Do not
+probe alternative spellings on the host or retry a lookalike filename.
 
 Managed Bubblewrap and Seatbelt environment guidance distinguishes the executor's
 actual tool home from the invoking OS account's home, without changing either
@@ -664,8 +679,18 @@ refresh prepares a new connection and catalog before approval when the access
 token changes, including for servers that bind session IDs to tokens. A catalog
 refresh failure withdraws the server.
 
-Preserve Pi 1.8.0's tool `reachesTools` and namespace aliases through managed
-wrappers so readiness and deferred discovery still precede authorization.
+The managed OAuth fetch must take precedence over the HTTP transport fetch
+on 401 refresh, preserving endpoint validation and the response size bound.
+Use Pi 1.11.0 pending namespaces for Code Mode discovery during initial
+connection and reconnect. Withdraw stale waits on disable, exposure change,
+replacement and shutdown. Keep connection errors generic and offer sign-in
+only for authorized OAuth servers. Retain namespace aliases and script-only
+exposure for tools whose schemas Pi cannot declare. Only admitted demoted
+tools may trigger Code Mode activation or appear in a diagnostic. A server
+configured for Code Mode can activate discovery and register its namespace
+before its catalog arrives. This grants no access to excluded tools.
+Preserve ordinary approval, auditing and limits on calls that waited for a
+namespace.
 Transport wrappers forward per-request cancellation options. MCP structured
 content may be an object, array, primitive, or null; preserve the result without
 coercing it into an object or weakening the invocation policy.
@@ -704,7 +729,7 @@ when the leader exits or the transport closes.
 
 The code-mode factory accepts generic execution limits, registers one active
 script per managed instance, and aborts/awaits that script on session shutdown.
-Pi 1.8.0 implements the execution loop in shared `runtime/execution.ts`; place
+Pi 1.11.0 implements the execution loop in shared `runtime/execution.ts`; place
 the managed limits there so every supported VM launcher enforces them, retaining
 the portable engine and upstream linear-time output handling.
 Pi Sandbox keeps code mode inactive by default, honors Pi's merged `defaultTools`
@@ -785,9 +810,10 @@ Escape or an incomplete/failed save cancels exit. No automatic preservation occu
 
 ## SDK subagents
 
-The reusable subagent package uses public Pi 1.8 SDK sessions for both ordinary
+The reusable subagent package uses public Pi 1.11 SDK sessions for both ordinary
 and managed parents; it does not launch a child CLI or use internal RPC transport.
-The managed host must pass `includeBuiltinTools: false`, bind only wrapped tools
+The managed host must pass `includeBuiltinTools: false` and
+`restrictToolActivation: true`, bind only wrapped tools
 and use the application-owned `ModelRuntime`. The existing patched SDK option
 remains authoritative across refresh and resume. No ordinary package code may
 depend on that option or import managed application code.

@@ -100,6 +100,7 @@ function fakePi(settings: ReturnType<ExtensionAPI["getSettings"]> = {}): FakePi 
       return [...(activeTools.at(-1) ?? [])];
     },
     getAllTools: () => [...tools.values()],
+    getPendingNamespaces: () => [],
     exec: vi.fn(() =>
       Promise.resolve({ code: 0, stdout: "standard output", stderr: "", killed: false }),
     ),
@@ -683,15 +684,52 @@ describe("managed initial tool activation", () => {
     expect(pi.commands.has("codemode")).toBe(false);
   });
 
-  it("preserves Code Mode reachability for MCP readiness and deferred discovery", async () => {
-    const pi = await activate();
-    const reachesTools = pi.tools.get("codemode")?.reachesTools;
-    expect(typeof reachesTools).toBe("function");
-    if (typeof reachesTools !== "function") throw new Error("Missing Code Mode reachability");
-    expect(reachesTools({ code: "await tools.mcp__docs__search({query: 'test'})" })).toContain(
-      "mcp__docs__search",
+  it("discovers and calls a tool that arrives while a Code Mode script is running", async () => {
+    const pi = await activate({}, ["--tools", "+codemode"]);
+    const ready = deferred<void>();
+    const namespace = { name: "mcp__docs", description: "Documentation" };
+    pi.api.getPendingNamespaces = () => [{ namespace, ready: ready.promise }];
+    const tool = pi.tools.get("codemode")!;
+    expect(tool.reachesTools!({ code: "await tools.mcp__docs__search({})" })).toEqual([]);
+    const tools = [{ name: "connect", description: "Connect", parameters: { type: "object" } }];
+    const search = {
+      name: "mcp__docs__search",
+      description: "Search",
+      parameters: { type: "object" },
+      namespace,
+    };
+    const called: string[] = [];
+    const ctx = {
+      ...context(),
+      sessionManager: { ...context().sessionManager, getBranch: () => [] },
+      tools,
+      executeTool(name: string) {
+        called.push(name);
+        if (name === "connect") {
+          tools.push(search);
+          ready.resolve();
+        }
+        return Promise.resolve({
+          toolCall: { id: name },
+          result: { content: [{ type: "text", text: "result " + name }] },
+          isError: false,
+        });
+      },
+    } as unknown as ExtensionToolContext;
+    const result = await tool.execute(
+      "script",
+      {
+        code: 'const search = tools.mcp.docs.search({}); await tools.connect({}); return [await search, await api("mcp__docs")];',
+      },
+      undefined,
+      undefined,
+      ctx,
     );
-    expect(reachesTools({ code: "await searchTools('documentation')" })).toBe("all");
+    expect(called).toEqual(["connect", search.name]);
+    const output = JSON.stringify(result.content);
+    expect(output).toContain("result mcp__docs__search");
+    expect(output).toContain("Search");
+    await pi.handlers.get("session_shutdown")?.(undefined as never, context());
   });
 
   it.each([
@@ -1742,7 +1780,8 @@ describe("Pi Sandbox extension", () => {
       },
     });
     const cases = [
-      ["@relative\u202Fname.txt", "/work/project/relative name.txt"],
+      ["@relative\u202Fname.txt", "/work/project/@relative\u202Fname.txt"],
+      ["@~/home.txt", "/work/project/@~/home.txt"],
       ["~/home.txt", "/run/pi-sandbox/home/home.txt"],
     ] as const;
     for (const [input, expected] of cases) {

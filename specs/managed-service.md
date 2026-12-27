@@ -381,8 +381,8 @@ ordinary service validation. Listener `platform` constrains bootstrap/inspection
 audit operations carry no platform claim and accept the specified event boundaries
 from either client OS.
 
-Main policy advances to schema 17 and rules to version 12 based on the stated
-baseline. Keep existing policy shapes except:
+Main policy uses schema 18 and rules use version 12. The following changes
+apply relative to the original baseline.
 
 - Remove the `identity` table in both profiles: configuration source is build-selected,
   and only the service profile resolves user/group rule patches.
@@ -409,12 +409,11 @@ baseline. Keep existing policy shapes except:
   retain normalized-definition equality for reused IDs across all common/mode
   entries and cannot be redefined by account rules.
 - Remove authored `audit.facility` in both configuration profiles and reject it in
-  schema 17. The listener's required `audit_facility` owns service-side routing;
+  schema 18. The listener's required `audit_facility` owns service-side routing;
   shared policy retains `audit.enabled` and the exhaustive `audit.tools` map.
 
-Assign final version numbers against then-current main at implementation; never
-accept both old and new shapes. The numbers here are a coordinated breaking
-revision against this baseline, not a reservation against unrelated work.
+Clients and services must use matching versions for bootstrap and policy
+inspection. Reject obsolete shapes.
 
 Administrative manifest/policy/catalog files must be owned by the effective
 service UID, non-symlink and not group/world writable; policy/catalog may be 0644.
@@ -550,14 +549,14 @@ Every request is an object containing exactly `version: 1`, `request_id`,
 is present only when the compiled descriptor requests it. `request_id` provides
 correlation, not idempotency. All object shapes reject unknown and duplicate keys.
 
-| Operation        | Additional request fields                                                                                            | Exact successful `result` fields                                                         |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `bootstrap`      | `policy_schema: 17`, `model_schema: "pi-1.8.0"`, `client: { platform, architecture, application_version, build_id }` | `policy`, `overrides`, `environment`, `models`, `policy_revision`                        |
-| `policy_inspect` | Same compatibility and client fields as `bootstrap`                                                                  | `policy`, `workspace_overrides`                                                          |
-| `audit_open`     | `client_instance_id`, `audit_generation`, `pi_session_id`, `cwd`, `policy_origin`                                    | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`                 |
-| `audit_check`    | `audit_session_id`, `service_epoch`                                                                                  | `audit_session_id`, `service_epoch`, `audit_generation`                                  |
-| `audit_event`    | `audit_session_id`, `service_epoch`, `sequence`, `event`                                                             | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`                 |
-| `audit_close`    | `audit_session_id`, `service_epoch`, `sequence`                                                                      | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`, `closed: true` |
+| Operation        | Additional request fields                                                                                             | Exact successful `result` fields                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `bootstrap`      | `policy_schema: 18`, `model_schema: "pi-1.11.0"`, `client: { platform, architecture, application_version, build_id }` | `policy`, `overrides`, `environment`, `models`, `policy_revision`                        |
+| `policy_inspect` | Same compatibility and client fields as `bootstrap`                                                                   | `policy`, `workspace_overrides`                                                          |
+| `audit_open`     | `client_instance_id`, `audit_generation`, `pi_session_id`, `cwd`, `policy_origin`                                     | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`                 |
+| `audit_check`    | `audit_session_id`, `service_epoch`                                                                                   | `audit_session_id`, `service_epoch`, `audit_generation`                                  |
+| `audit_event`    | `audit_session_id`, `service_epoch`, `sequence`, `event`                                                              | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`                 |
+| `audit_close`    | `audit_session_id`, `service_epoch`, `sequence`                                                                       | `audit_session_id`, `service_epoch`, `audit_generation`, `next_sequence`, `closed: true` |
 
 `event` is the existing strict audit wire-5 tool/export event union, excluding
 `session_started` and `session_ended`. Retain its field names and individual
@@ -640,7 +639,7 @@ Its success result is exactly the following shape, inside the common envelope:
 
 The successful bootstrap result has exactly these fields:
 
-- `policy`: the authored common/mode policy as JSON, derived from schema 17.
+- `policy`: the authored common/mode policy as JSON, derived from schema 18.
   Keep `config_version`, `workspace`, shared `audit.tools` and all other authored
   values; omit and reject `models_file` and `identity`. Do not apply account
   patches to this document. Its `environment.pi` contains authored strings or
@@ -757,7 +756,7 @@ The service loader resolves requested transport identity, fetches once and valid
 the whole response. It does not inspect local administrative files. Authentication,
 connection, parse or validation failure fails startup without local fallback.
 
-The local loader reads the selected schema-17 TOML using the existing bounded,
+The local loader reads the selected schema-18 TOML using the existing bounded,
 regular-file, strict UTF-8 loader. Validate all authored modes before reading the
 selected catalog or resolving secret references. Read its absolute `models_file`
 once under the same 2 MiB regular-file/fatal-UTF-8 and strict JSON rules as the
@@ -896,7 +895,7 @@ expressions even in unused entries. Resolved values remain opaque. The retained
 OpenAI-compatible SDK adapter must not obtain keys, endpoints, custom headers or
 username assertions from ambient environment values.
 
-Remove `model_auth` from policy schema 17. Managed clients never read, write or
+Policy schema 18 rejects `model_auth`. Managed clients never read, write or
 refresh model credentials in personal `auth.json`, and never start native model
 login, logout, OAuth, profile, ADC or cloud default-chain flows. SDK/CLI credential
 and auth-environment overrides fail before effects. This does not change the
@@ -1379,7 +1378,7 @@ Local-source builds retain those explicit
 default-file build inputs. Local-source client payloads retain the
 default policy/model files, install them only when absent, preserve existing
 configuration on ordinary upgrades, and retain explicit `--replace-config` with
-the existing backup/rollback behavior. Both use schema 17 and the shared runtime;
+the existing backup/rollback behavior. Both use schema 18 and the shared runtime;
 neither bundles or installs the obsolete per-connection broker/collector services.
 Remove old top-level distribution source/socket/service fields rather than aliasing
 them to the new `configuration` union. Preserve common installation/executable/tool/skill
@@ -1411,7 +1410,7 @@ audit credential are deployment-private under the same rule as service builds.
 ### Compatibility and rollout
 
 A bootstrap/inspection client declares exact service API, wire-policy and model-schema tags:
-API 1, policy schema 17 and model schema `pi-1.8.0` for this baseline, plus platform.
+API 1, policy schema 18 and model schema `pi-1.11.0` for this baseline, plus platform.
 The service accepts only its compiled supported tuple and listener platform; the
 client likewise accepts only that tuple. Version/build strings otherwise provide
 diagnostics, not arbitrary minimum-version policy or proof of executable identity.

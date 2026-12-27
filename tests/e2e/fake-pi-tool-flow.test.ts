@@ -177,11 +177,9 @@ describe.skipIf(!REAL_BWRAP_AVAILABLE)(
       const readResult = await invoke(fakePi, "read", { path: "input.txt" });
       expect(resultText(readResult)).toContain("before");
 
-      await invoke(fakePi, "write", {
-        path: "written.txt",
-        content: "created\n",
-      });
-      expect(await readFile(path.join(workspace, "written.txt"), "utf8")).toBe("created\n");
+      const target = "@types/written\u00a0file.txt";
+      await invoke(fakePi, "write", { path: target, content: "created\n" });
+      expect(await readFile(path.join(workspace, target), "utf8")).toBe("created\n");
 
       await invoke(fakePi, "edit", {
         path: "input.txt",

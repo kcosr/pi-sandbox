@@ -204,19 +204,14 @@ describe("extension-owned tool semantics", () => {
     expect(executor.calls.at(-1)?.argv[0]).toBe("/bin/rm");
   });
 
-  it("normalizes stock path syntax using the sandbox home without host probes", async () => {
-    const observed: string[] = [];
-    const executor = scriptedExecutor((request) => {
-      if (request.argv[0] === "/bin/rm") return result("");
-      observed.push(...request.argv);
-      return result("");
-    });
-    await executeWrite(
-      executor,
-      { path: "@~/folder\u202Fname/a.txt", content: "value" },
-      executor.cwd,
-    );
-    expect(observed).toContain("/run/pi-sandbox/home/folder name/a.txt");
+  it.each([
+    ["~/folder\u202Fname/a.txt", "/run/pi-sandbox/home/folder\u202Fname/a.txt"],
+    ["@~/folder\u202Fname/a.txt", "/work/project/@~/folder\u202Fname/a.txt"],
+    ["@types/foo", "/work/project/@types/foo"],
+  ])("expands only explicit tool-home syntax in %s", async (path, expected) => {
+    const executor = scriptedExecutor(() => result(""));
+    await executeWrite(executor, { path, content: "value" }, executor.cwd);
+    expect(executor.calls[0]?.argv).toContain(expected);
   });
 
   it("serializes same-path mutations while allowing different paths in parallel", async () => {
@@ -253,10 +248,10 @@ describe("extension-owned tool semantics", () => {
     await Promise.all([second, other]);
   });
 
-  it("uses the same normalized-path queue for edit and write", async () => {
+  it("serializes edits and writes by literal path while lookalikes proceed independently", async () => {
     let releaseEdit = (): void => undefined;
     let editCommitStarted = false;
-    let writeStarted = false;
+    const writes: string[] = [];
     const executor = scriptedExecutor((request) => {
       if (request.argv[0] === "/bin/cat") return result("old\n");
       if (request.argv[0] === "/bin/rm") return result("");
@@ -272,7 +267,7 @@ describe("extension-owned tool semantics", () => {
             });
         });
       }
-      writeStarted = true;
+      writes.push(request.argv.at(-2) ?? "");
       return result("");
     });
     const edit = executeEdit(
@@ -283,15 +278,17 @@ describe("extension-owned tool semantics", () => {
     await vi.waitFor(() => expect(editCommitStarted).toBe(true));
     const write = executeWrite(
       executor,
-      { path: "same file.txt", content: "replacement" },
+      { path: "./@same\u202Ffile.txt", content: "replacement" },
       executor.cwd,
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(writeStarted).toBe(false);
-    releaseEdit();
-    await edit;
-    await write;
-    expect(writeStarted).toBe(true);
+    const other = executeWrite(executor, { path: "same file.txt", content: "other" }, executor.cwd);
+    try {
+      await vi.waitFor(() => expect(writes).toEqual(["/work/project/same file.txt"]));
+    } finally {
+      releaseEdit();
+      await Promise.all([edit, write, other]);
+    }
+    expect(writes).toEqual(["/work/project/same file.txt", "/work/project/@same\u202Ffile.txt"]);
   });
 
   it("reports read offsets beyond EOF", async () => {

@@ -143,6 +143,7 @@ describe("managed user-state startup", () => {
         expect(managed).toMatchObject({
           parseAgentDir: false,
           includeBuiltinTools: false,
+          restrictToolActivation: true,
           defaultCacheWarmingMode: "streaming",
           resumeCommandPrefix: [
             process.execPath,

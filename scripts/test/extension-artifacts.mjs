@@ -12,6 +12,9 @@ export async function installExtensionArtifacts(
   temporaryDirectory,
   names = ["sandbox-extension", "git-extension"],
 ) {
+  const { version: piVersion } = JSON.parse(
+    await readFile(join(root, "pi-source.lock.json"), "utf8"),
+  );
   const modules = join(temporaryDirectory, "node_modules");
   await mkdir(modules);
   // Link only each artifact's declared public peers. Workspace-wide links mask
@@ -50,8 +53,15 @@ export async function installExtensionArtifacts(
     execFileSync("tar", ["-xzf", archive, "--strip-components=1", "-C", directory]);
     const metadata = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
     assert.deepEqual(metadata.dependencies ?? {}, {}, "Extensions must install independently");
-    assert.equal(metadata.peerDependencies["@earendil-works/pi-coding-agent"], "1.8.0");
+    assert.equal(metadata.peerDependencies["@earendil-works/pi-coding-agent"], piVersion);
     for (const peer of Object.keys(metadata.peerDependencies)) {
+      if (peer.startsWith("@earendil-works/pi-")) {
+        assert.equal(metadata.peerDependencies[peer], piVersion, name + " peer " + peer);
+        const installed = JSON.parse(
+          await readFile(join(root, "node_modules", peer, "package.json"), "utf8"),
+        );
+        assert.equal(installed.version, piVersion, name + " installed " + peer);
+      }
       if (linkedPeers.has(peer)) continue;
       assert(
         !peer.startsWith("@kcosr/"),
@@ -157,7 +167,7 @@ export async function installExtensionArtifacts(
     }
     assert.equal(provenance.name, metadata.name);
     assert.equal(provenance.version, metadata.version);
-    assert.equal(provenance.piVersion, "1.8.0");
+    assert.equal(provenance.piVersion, piVersion);
     assert.equal(
       provenance.sourceCommit,
       execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),

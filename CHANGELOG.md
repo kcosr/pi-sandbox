@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Upgrade Pi to 1.11.0. Upgrade service-configured clients and the daemon
+  together for the `pi-1.11.0` model schema. Policy schema 18 is unchanged.
+  ([#70](https://github.com/kcosr/pi-sandbox/pull/70))
+- The standalone sandbox 0.12.0, Git 0.5.0 and subagents 0.4.0 extensions
+  require Pi 1.11.0.
+  ([#70](https://github.com/kcosr/pi-sandbox/pull/70))
+
+### Changed
+
+- Keep MCP tools with incompatible parameter names out of model declarations.
+  Code Mode can call them under the existing approval and audit policy.
+  ([#70](https://github.com/kcosr/pi-sandbox/pull/70))
+- Preserve literal leading `@` and Unicode spaces in file tool paths.
+  ([#70](https://github.com/kcosr/pi-sandbox/pull/70))
+
 ## 0.15.1 - 2026-12-07
 
 ### Added

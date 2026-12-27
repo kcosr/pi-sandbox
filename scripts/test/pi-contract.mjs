@@ -121,6 +121,21 @@ try {
       "main.d.ts",
       removeMember("MainOptions", "includeBuiltinTools"),
     ],
+    [
+      "missing activation restriction",
+      "main.d.ts",
+      removeMember("MainOptions", "restrictToolActivation"),
+    ],
+    [
+      "missing SDK stock tool exclusion",
+      "core/sdk.d.ts",
+      removeMember("CreateAgentSessionOptions", "includeBuiltinTools"),
+    ],
+    [
+      "missing SDK activation restriction",
+      "core/sdk.d.ts",
+      removeMember("CreateAgentSessionOptions", "restrictToolActivation"),
+    ],
     ["missing display version", "main.d.ts", removeMember("MainOptions", "displayVersion")],
     ["missing managed changelog", "main.d.ts", removeMember("MainOptions", "changelog")],
     [

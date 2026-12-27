@@ -29,6 +29,11 @@ the host authority described below. Direct execution is a separate explicit
 operating mode, not a containment boundary: every approved built-in tool and
 user `!` shell runs with the invoking user's ordinary host authority.
 
+Pi's interactive UI runs on the host. When rendering a Markdown link to a
+local path, it checks whether that path exists before making it clickable.
+This check happens before any click and can trigger an automount on hosts
+with network-mounted paths. Rendering a web link sends no HTTP request.
+
 RPC mode uses the same execution boundary and policy as interactive mode. The
 trusted caller chooses the launch directory and RPC endpoint access. Session
 replacement cannot change the process workspace: a selected session must name
@@ -382,7 +387,7 @@ or reboot. The worker closes its unlinked transfer descriptors during shutdown.
 Partial visible checkouts are never recursively removed automatically.
 
 `git_clone` retains Pi's sequential-tool declaration. An ordinary Pi batch that
-includes it runs sequentially. Pi 1.8.0's nested Code Mode runner serializes it
+includes it runs sequentially. Pi 1.11.0's nested Code Mode runner serializes it
 against other sequential nested tools, but can overlap it with nested Bash or
 file tools. That existing scheduling behavior is unchanged; the declaration is
 not a global lock against all project writers.

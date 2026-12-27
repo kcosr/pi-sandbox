@@ -109,7 +109,7 @@ policy_file = "{root}/policy.toml"
         raw = sink.recv(40960)
         assert raw.startswith(b"<158>pi-sandbox["), raw[:80]
         return json.loads(raw[raw.index(b"{"):])
-    status, bootstrap = request("bootstrap", policy_schema=18, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
+    status, bootstrap = request("bootstrap", policy_schema=18, model_schema="pi-1.11.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
     assert status == 200 and "models_file" not in bootstrap["result"]["policy"]
     client = os.urandom(16).hex()
     def open_session(generation):
@@ -201,10 +201,10 @@ esac
                 continue
     context = ssl.create_default_context(cafile=str(root / "cert.pem"))
     authorization = base64.b64encode(f"qualification:{password}".encode()).decode()
-    def https_request(operation, username, *, port=tls_port, **fields):
+    def https_request(operation, username, *, port=tls_port, source_address=None, **fields):
         body = json.dumps({"version":1,"request_id":os.urandom(16).hex(),"operation":operation,"identity":{"username":username},**fields}).encode()
         headers = (f"POST /v1/service HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nAuthorization: Basic {authorization}\r\nConnection: close\r\n\r\n").encode()
-        with socket.create_connection(("127.0.0.1", port), timeout=10) as tcp:
+        with socket.create_connection(("127.0.0.1", port), timeout=10, source_address=source_address) as tcp:
             with context.wrap_socket(tcp, server_hostname="localhost") as connection:
                 connection.sendall(headers + body)
                 response = b""
@@ -328,7 +328,7 @@ policy_file = "{home}/missing-policy.toml"
                 end = time.monotonic() + 5
                 while True:
                     try:
-                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=18, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
+                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=18, model_schema="pi-1.11.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
                         break
                     except ConnectionRefusedError:
                         if process.poll() is not None or time.monotonic() > end:
@@ -339,7 +339,7 @@ policy_file = "{home}/missing-policy.toml"
                 for path in (home / "policy.toml", home / "models.json", home / "rules/users.d/alice.toml"):
                     os.chown(path, 0, 0)
                     try:
-                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=18, model_schema="pi-1.8.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
+                        status, response = https_request("bootstrap", "alice", port=port, policy_schema=18, model_schema="pi-1.11.0", client={"platform":"linux","architecture":"x64","application_version":"qualification","build_id":"offline"})
                         assert status == 503 and response["error"]["code"] == "configuration_unavailable", response
                     finally:
                         os.chown(path, owner, owner)
@@ -373,9 +373,12 @@ policy_file = "{home}/missing-policy.toml"
     draining.start()
     def populate(principal):
         username = f"pressure-{principal}"
+        # Distinct loopback clients fill the session table without competing
+        # for the four new-work slots held per IP through response teardown.
+        source = (f"127.0.0.{principal + 1}", 0)
         first = None
         for sequence in range(256):
-            status, response = https_request("audit_open", username, client_instance_id=os.urandom(16).hex(), audit_generation=1, pi_session_id="s"*256, cwd="/", policy_origin={"source":"local"})
+            status, response = https_request("audit_open", username, source_address=source, client_instance_id=os.urandom(16).hex(), audit_generation=1, pi_session_id="s"*256, cwd="/", policy_origin={"source":"local"})
             assert status == 200, response
             if first is None:
                 first = response["result"]
@@ -388,12 +391,22 @@ policy_file = "{home}/missing-policy.toml"
     # Eight distinct real kernel UIDs each hold the per-UID maximum. No request
     # body is sent, so synthetic pressure UIDs need no host account records.
     base_descriptors = len(list(Path(f"/proc/{child.pid}/fd").iterdir()))
-    pressure_code = """import os,socket,sys
+    pressure_code = """import os,socket,sys,time
 sockets=[]
 for index in range(512):
     connection=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
-    connection.settimeout(3)
-    connection.connect(sys.argv[1]); sockets.append(connection)
+    deadline=time.monotonic()+3
+    while True:
+        # AF_UNIX reports a full accept queue as EAGAIN, even with a timeout.
+        connection.settimeout(max(0, deadline-time.monotonic()))
+        try:
+            connection.connect(sys.argv[1])
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.001)
+    sockets.append(connection)
 print('ready',flush=True)
 sys.stdin.read(1)
 """

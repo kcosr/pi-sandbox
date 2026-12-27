@@ -78,6 +78,7 @@ import { createManagedChangelogProvider, type ManagedChangelogProvider } from ".
 export interface ManagedMainOptions {
   readonly parseAgentDir: false;
   readonly includeBuiltinTools: false;
+  readonly restrictToolActivation: true;
   readonly defaultCacheWarmingMode: "streaming";
   readonly resumeCommandPrefix: readonly string[];
   readonly mapResumeFlags: (flags: readonly string[]) => readonly string[];
@@ -560,6 +561,7 @@ export async function runPiSandbox({
       await managedMain(createManagedPiArguments(args), {
         parseAgentDir: false,
         includeBuiltinTools: false,
+        restrictToolActivation: true,
         defaultCacheWarmingMode: "streaming",
         resumeCommandPrefix: [
           process.execPath,
