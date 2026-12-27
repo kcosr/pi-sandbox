@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const defaultRepositoryRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
-/** These two callbacks own all behavioral checks run inside the builder's temporary trees. */
+/** Behavioral checks for patched Pi and packaged clients. The release verifier also runs dependency checks. */
 export function createReleaseVerification(
   environment,
   runCommand = runVerificationCommand,

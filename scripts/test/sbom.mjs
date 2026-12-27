@@ -19,14 +19,22 @@ test("bundle inventory identifies nearest scoped dependency and omits unbundled 
       join(root, "node_modules/unused/package.json"),
       JSON.stringify({ name: "unused", version: "9.0.0" }),
     );
+    await mkdir(join(root, "packages/local"), { recursive: true });
+    await writeFile(
+      join(root, "packages/local/package.json"),
+      JSON.stringify({ name: "local", version: "1.0.0" }),
+    );
     const packages = await bundledPackages(
       {
         inputs: {
           "node_modules/@scope/used/lib/index.js": {},
           "node_modules/@scope/used/lib/other.js": {},
           "virtual:compiled": {},
+          "src/index.ts": {},
+          "packages/local/source.ts": {},
         },
       },
+      root,
       root,
     );
     assert.deepEqual(

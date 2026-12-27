@@ -1,8 +1,7 @@
 #![warn(rust_2018_idioms)]
 #![cfg(feature = "full")]
-#![cfg(not(miri))] // Possible bug on Miri.
 
-use tokio::runtime::Runtime;
+use tokio::runtime::{self, Runtime};
 use tokio::sync::oneshot;
 use tokio::time::{timeout, Duration};
 use tokio_test::{assert_err, assert_ok};
@@ -219,6 +218,102 @@ fn wake_in_drop_after_panic() {
 }
 
 #[test]
+#[cfg(panic = "unwind")]
+fn runtime_usable_after_waker_panics_in_driver() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::sync::Arc;
+    use std::task::{Wake, Waker};
+
+    struct PanicWaker;
+
+    impl Wake for PanicWaker {
+        fn wake(self: Arc<Self>) {
+            panic!("waker panicked");
+        }
+    }
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap();
+
+    // Register a timer whose waker panics when the time driver fires it.
+    let mut sleep = {
+        let _enter = rt.enter();
+        Box::pin(tokio::time::sleep(Duration::from_millis(1)))
+    };
+    let waker = Waker::from(Arc::new(PanicWaker));
+    assert!(sleep
+        .as_mut()
+        .poll(&mut Context::from_waker(&waker))
+        .is_pending());
+
+    // The waker panics while `block_on` is parked in the driver.
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        rt.block_on(async { tokio::time::sleep(Duration::from_millis(50)).await });
+    }));
+    assert!(res.is_err());
+
+    // The runtime must still be able to park and drive timers.
+    for _ in 0..2 {
+        rt.block_on(async { tokio::time::sleep(Duration::from_millis(1)).await });
+    }
+
+    drop(sleep);
+    drop(rt);
+}
+
+#[test]
+#[cfg(panic = "unwind")]
+fn runtime_usable_after_park_callbacks_panic() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::sync::Arc;
+
+    let panic_on_park = Arc::new(AtomicBool::new(true));
+    let panic_on_unpark = Arc::new(AtomicBool::new(true));
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .on_thread_park({
+            let panic_on_park = panic_on_park.clone();
+            move || {
+                if panic_on_park.swap(false, Ordering::SeqCst) {
+                    panic!("on_thread_park panicked");
+                }
+            }
+        })
+        .on_thread_unpark({
+            let panic_on_unpark = panic_on_unpark.clone();
+            move || {
+                if panic_on_unpark.swap(false, Ordering::SeqCst) {
+                    panic!("on_thread_unpark panicked");
+                }
+            }
+        })
+        .build()
+        .unwrap();
+
+    // First block_on panics in `on_thread_park`.
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        rt.block_on(async { tokio::time::sleep(Duration::from_millis(1)).await });
+    }));
+    assert!(res.is_err());
+
+    // Second block_on parks and panics in `on_thread_unpark`.
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        rt.block_on(async { tokio::time::sleep(Duration::from_millis(1)).await });
+    }));
+    assert!(res.is_err());
+
+    // Runtime remains usable afterwards.
+    rt.block_on(async { tokio::time::sleep(Duration::from_millis(1)).await });
+    assert!(!panic_on_park.load(Ordering::SeqCst));
+    assert!(!panic_on_unpark.load(Ordering::SeqCst));
+}
+
+#[test]
 fn spawn_two() {
     let rt = rt();
 
@@ -302,6 +397,27 @@ fn timeout_panics_when_no_time_handle() {
     });
 }
 
+#[test]
+fn default_runtime_name_should_be_none() {
+    let rt1 = runtime::Builder::new_current_thread().build().unwrap();
+
+    assert!(rt1.handle().name().is_none());
+}
+
+#[test]
+fn different_runtime_names() {
+    let rt1 = runtime::Builder::new_current_thread()
+        .name("test-runtime-1")
+        .build()
+        .unwrap();
+    let rt2 = runtime::Builder::new_current_thread()
+        .name("test-runtime-2")
+        .build()
+        .unwrap();
+
+    assert_ne!(rt1.handle().name().unwrap(), rt2.handle().name().unwrap());
+}
+
 #[cfg(tokio_unstable)]
 mod unstable {
     use tokio::runtime::{Builder, RngSeed, UnhandledPanic};
@@ -366,13 +482,13 @@ mod unstable {
             .unwrap();
 
         let rt = Arc::new(rt);
-        let mut ths = vec![];
+        let mut threads = vec![];
         let (tx, rx) = mpsc::channel();
 
         for _ in 0..N {
             let rt = rt.clone();
             let tx = tx.clone();
-            ths.push(std::thread::spawn(move || {
+            threads.push(std::thread::spawn(move || {
                 rt.block_on(async {
                     tx.send(()).unwrap();
                     futures::future::pending::<()>().await;
@@ -388,8 +504,8 @@ mod unstable {
             panic!("boom");
         });
 
-        for th in ths {
-            assert!(th.join().is_err());
+        for thread in threads {
+            assert!(thread.join().is_err());
         }
     }
 
@@ -456,4 +572,45 @@ fn rt() -> Runtime {
         .enable_all()
         .build()
         .unwrap()
+}
+
+#[test]
+fn before_park_yields() {
+    use futures::task::ArcWake;
+    use std::sync::Arc;
+    use tokio::runtime::Builder;
+    use tokio::sync::Notify;
+
+    struct MyWaker(Notify);
+
+    impl ArcWake for MyWaker {
+        fn wake_by_ref(arc_self: &Arc<Self>) {
+            arc_self.0.notify_one();
+        }
+    }
+
+    let notify = Arc::new(MyWaker(Notify::new()));
+    let notify2 = notify.clone();
+    let waker = futures::task::waker(notify2);
+    let woken = Arc::new(AtomicBool::new(false));
+    let woken2 = woken.clone();
+
+    let rt = Builder::new_current_thread()
+        .enable_all()
+        .on_thread_park(move || {
+            if !woken2.swap(true, Ordering::SeqCst) {
+                let mut cx = Context::from_waker(&waker);
+                // `yield_now` pushes the waker to the defer slot.
+                let fut = std::pin::pin!(tokio::task::yield_now());
+                let _ = fut.poll(&mut cx);
+            }
+        })
+        .build()
+        .unwrap();
+
+    rt.block_on(async {
+        notify.0.notified().await;
+    });
+
+    assert!(woken.load(Ordering::SeqCst));
 }

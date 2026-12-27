@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "@iarna/toml";
+import { findCargo } from "./build/cargo.mjs";
 import { readBuildVersion } from "./build/version.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,6 +40,9 @@ async function inventory(root, prefix = "") {
     else throw new Error(`unsupported service payload entry: ${path}`);
   }
   return result;
+}
+export function serviceArchivePath(out, productVersion) {
+  return join(out, `pi-sandbox-service-${productVersion}-linux-${process.arch}.tar.gz`);
 }
 export async function buildServiceRelease(out) {
   if (process.platform !== "linux" || !["x64", "arm64"].includes(process.arch))
@@ -66,7 +70,7 @@ export async function buildServiceRelease(out) {
       process.arch === "x64" ? "x86_64-unknown-linux-gnu" : "aarch64-unknown-linux-gnu";
     const compiled = new Set(
       execFileSync(
-        "cargo",
+        findCargo(),
         [
           "tree",
           "--locked",
@@ -170,10 +174,7 @@ export async function buildServiceRelease(out) {
         .join(""),
     );
     await mkdir(out, { recursive: true });
-    const archive = join(
-      out,
-      `pi-sandbox-service-${version.productVersion}-linux-${process.arch}.tar.gz`,
-    );
+    const archive = serviceArchivePath(out, version.productVersion);
     run("tar", [
       "--sort=name",
       "--mtime=@0",

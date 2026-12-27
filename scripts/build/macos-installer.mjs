@@ -292,7 +292,6 @@ export async function buildMacosInstaller({
   await mkdir(out, { recursive: true });
   // Staging is private and on the destination filesystem. Link complete files into place.
   const outputStage = await mkdtemp(join(out, ".pi-sandbox-macos-"));
-  const published = [];
   try {
     const stem = `pi-sandbox-${version}-darwin-${architecture}`;
     const filename = `${stem}.pkg`;
@@ -373,17 +372,30 @@ export async function buildMacosInstaller({
       await writeFile(checksum, `${sha256}  ${name}\n`, { flag: "wx", mode: 0o600 });
       await chmod(checksum, 0o600);
     }
-    for (const { filename: name } of staging) {
-      for (const entry of [name, `${name}.sha256`]) {
-        await link(join(outputStage, entry), join(out, entry));
-        published.push(entry);
-      }
-    }
+    await publishInstallerFiles(
+      outputStage,
+      out,
+      staging.flatMap(({ filename }) => [filename, `${filename}.sha256`]),
+    );
     const artifacts = staging.map(({ filename: name, sha256 }) => ({
       path: join(out, name),
       sha256,
     }));
     return { artifacts, extractedApp, extractedPayload };
+  } finally {
+    await rm(outputStage, { recursive: true, force: true });
+  }
+}
+
+// Both the builder and the verifier must refuse to replace an existing
+// installer. On a partial failure, only unlink files that we published.
+export async function publishInstallerFiles(outputStage, out, names) {
+  const published = [];
+  try {
+    for (const entry of names) {
+      await link(join(outputStage, entry), join(out, entry));
+      published.push(entry);
+    }
   } catch (error) {
     for (const entry of published) {
       const path = join(out, entry);
@@ -394,7 +406,5 @@ export async function buildMacosInstaller({
       if (actual?.dev === staged.dev && actual.ino === staged.ino) await rm(path, { force: true });
     }
     throw error;
-  } finally {
-    await rm(outputStage, { recursive: true, force: true });
   }
 }

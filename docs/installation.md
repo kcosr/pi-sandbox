@@ -205,7 +205,7 @@ the compiled endpoint. See [configuration modes](configuration.md).
 ## Building a release
 
 The product version is independent of the pinned Pi version. The release at
-product tag `v0.16.0` displays `1.11.0+ps.0.16.0` in `pi-sandbox --version` and
+product tag `v0.16.1` displays `1.11.0+ps.0.16.1` in `pi-sandbox --version` and
 the TUI header. Untagged builds include a development suffix and Git revision;
 modified builds also include `.dirty`. Source execution and application builds
 without Git metadata use `.dev.source`; `npm run build:application` supports
@@ -224,7 +224,8 @@ The following commands build deployment archives locally. See
 [versions and releases](releases.md) for tagging, changelog maintenance, and
 building from the final release tag.
 
-Release builds use Node.js 24 or newer with `NODE_ENV` unset. Linux release
+Release builds use Node.js 24 or newer and stable Bun 1.4.5 or newer with
+`NODE_ENV` unset. Linux release
 builds also use Rust/Cargo 1.85 or newer; Rust dependencies are pinned and
 vendored so the service builds offline:
 
@@ -237,8 +238,10 @@ env -u NODE_ENV npm run build:release
 verifies pinned source hashes, configuration and distribution inputs, package
 layout, SBOM, manifests, checksums, version and installation metadata. It does
 not start operational sessions or require a running policy or audit service.
-Use `verify:release` with the same arguments when qualification is wanted: it
-runs the full repository suites, patched-Pi API/integration/theme tests and
+For release qualification, run `verify:release` with the same arguments. It
+requires [online advisory checks](testing.md#dependency-advisories) and, on Linux,
+cargo-audit, Rust 1.85.0 via rustup, and the OpenSSL CLI for test certificates.
+It runs the full repository suites, patched-Pi API/integration/theme tests and
 packaged-runtime smoke checks as well as the same build/package/integrity path.
 There is no test-skipping flag and no need to edit source to package a build.
 For example, `--pi-source-archive /path/to/pi-1.11.0-source.tar.gz` supplies the
@@ -290,7 +293,7 @@ Linux may instead package a prebuilt Bubblewrap binary:
 [platforms.linux.bubblewrap]
 mode = "bundled"
 binary = "./build-inputs/bwrap-linux-x64"
-version = "0.11.2"
+version = "0.13.1"
 sha256 = "<lowercase SHA-256>"
 license_file = "./build-inputs/bubblewrap-COPYING"
 ```
@@ -301,6 +304,12 @@ reported version, and required command-line options, then installs it at
 `libexec_dir/bwrap` with mode `0755`. The license is packaged beside the other
 third-party notices. System mode packages no Bubblewrap binary and leaves the
 selected absolute path unmanaged.
+
+For either provider, use Bubblewrap 0.12.0 or newer or verify with your
+distribution that the installed package includes the
+[CVE-2026-87766 fix](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx).
+Check the distribution's security status for backports. A client rebuild
+does not update a system Bubblewrap package.
 
 macOS can additionally select a prepared native tool artifact:
 
@@ -427,7 +436,9 @@ point `models_file` at `config_dir/models.json`. Service release builds reject
 those options and omit `defaults/`. Older distribution schemas and former socket,
 service-directory and top-level configuration fields are rejected.
 
-Release compilation requires Bun 1.4.4 or newer stable. Earlier runtimes can add
+Release compilation requires stable Bun 1.4.5 or newer for the
+[HTTP/3 runtime fix](https://github.com/oven-sh/bun/security/advisories/GHSA-p268-p2w7-qr8x).
+Versions before 1.4.4 can add
 ambient or system CAs to an explicit CA set, violating the service trust boundary.
 The builder checks this minimum before creating build output. The Bun version is
 recorded in the SBOM; deployed applications embed that runtime and need rebuilding
@@ -750,7 +761,8 @@ actual JavaScript bundle inputs, selected compiled extensions, Bun version,
 packaged native assets and executable hashes, and bundled
 Bubblewrap when selected. The independent service SBOM records pinned Rust/TLS runtime and build dependencies.
 System libraries and Bun's internal third-party dependencies are outside the
-inventory's stated coverage. Supply the SBOM alongside the matching release
+inventory's stated coverage. Release verification checks the packaged npm and
+Cargo inventories against current advisories. Supply the SBOM alongside the matching release
 when using dependency scanners.
 
 ## Ordinary Pi extension packages

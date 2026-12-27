@@ -2,6 +2,7 @@ use crate::protocol::{Error, Result};
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
@@ -53,6 +54,41 @@ impl Fixture {
         )
         .unwrap();
         path
+    }
+
+    pub fn tls_material(&self) -> (String, String) {
+        let key = self.path.join("generated.key");
+        let output = Command::new("openssl")
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:prime256v1",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=DNS:localhost",
+                "-addext",
+                "basicConstraints=critical,CA:FALSE",
+                "-keyout",
+            ])
+            .arg(&key)
+            .output()
+            .expect("service TLS tests require the openssl CLI");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            std::fs::read_to_string(key).unwrap(),
+        )
     }
 }
 impl Drop for Fixture {

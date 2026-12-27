@@ -448,14 +448,15 @@ fn compatibility_message(body: &[u8], expected_platform: &str) -> Option<String>
         if let Some(number) = value.as_u64() {
             return number.to_string();
         }
-        if let Some(text) = value.as_str()
-            && !text.is_empty()
-            && text.len() <= 32
-            && text
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-        {
-            return text.to_owned();
+        if let Some(text) = value.as_str() {
+            if !text.is_empty()
+                && text.len() <= 32
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+            {
+                return text.to_owned();
+            }
         }
         "invalid".into()
     }
@@ -470,8 +471,7 @@ fn compatibility_message(body: &[u8], expected_platform: &str) -> Option<String>
 }
 fn error_envelope(error: Error, id: Option<&str>, compatibility: Option<&str>) -> Value {
     let mut envelope = error.envelope(id);
-    if matches!(error.0, "incompatible_client" | "unsupported_version")
-        && let Some(message) = compatibility
+    if let ("incompatible_client" | "unsupported_version", Some(message)) = (error.0, compatibility)
     {
         envelope["error"]["message"] = message.into();
     }
@@ -494,11 +494,10 @@ fn log(
     result: Option<&Value>,
 ) {
     let mut record = json!({"listener_id":listener,"operation":request.map(|r|r.operation),"request_id":request.map(|r|r.id.as_str()),"identity":identity,"code":code,"duration_ms":start.elapsed().as_millis().min(u64::MAX as u128) as u64,"request_bytes":input,"response_bytes":output});
-    if request.is_some_and(|r| r.operation == "bootstrap")
-        && code == "ok"
-        && let Some(revision) = result.and_then(|r| r.get("policy_revision"))
-    {
-        record["policy_revision"] = revision.clone();
+    if request.is_some_and(|r| r.operation == "bootstrap") && code == "ok" {
+        if let Some(revision) = result.and_then(|r| r.get("policy_revision")) {
+            record["policy_revision"] = revision.clone();
+        }
     }
     eprintln!("{record}");
 }
@@ -790,9 +789,8 @@ struct SocketCleanup(Vec<(String, u64, u64)>);
 impl Drop for SocketCleanup {
     fn drop(&mut self) {
         for (path, dev, ino) in &self.0 {
-            if let Ok(metadata) = std::fs::symlink_metadata(path)
-                && metadata.dev() == *dev
-                && metadata.ino() == *ino
+            if std::fs::symlink_metadata(path)
+                .is_ok_and(|metadata| metadata.dev() == *dev && metadata.ino() == *ino)
             {
                 let _ = std::fs::remove_file(path);
             }
@@ -946,6 +944,7 @@ pub async fn run(manifest: Manifest) -> Result<()> {
 mod tests {
     use super::*;
     use crate::testing::{Fixture, MemorySink};
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
     fn runtime(owner: u32, sink: Arc<MemorySink>) -> Arc<Runtime> {
         let limits = crate::manifest::Limits::default();
         Arc::new(Runtime {
@@ -1134,21 +1133,12 @@ mod tests {
     #[tokio::test]
     async fn real_https_authentication_and_assertion_bound_handles() {
         let mut f = Fixture::new();
-        let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let (cert, key) = f.tls_material();
         f.listener.transport = "https".into();
         f.listener.socket_path = None;
-        f.listener.certificate_file = Some(
-            f.write("cert.pem", generated.cert.pem(), false)
-                .to_str()
-                .unwrap()
-                .into(),
-        );
-        f.listener.private_key_file = Some(
-            f.write("key.pem", generated.key_pair.serialize_pem(), true)
-                .to_str()
-                .unwrap()
-                .into(),
-        );
+        f.listener.certificate_file =
+            Some(f.write("cert.pem", &cert, false).to_str().unwrap().into());
+        f.listener.private_key_file = Some(f.write("key.pem", key, true).to_str().unwrap().into());
         f.listener.credentials = Some(vec![crate::manifest::Credential {
             name: "distribution".into(),
             password_file: f
@@ -1163,7 +1153,9 @@ mod tests {
         let address = socket.local_addr().unwrap();
         f.listener.listen_address = Some(address.to_string());
         let mut roots = rustls::RootCertStore::empty();
-        roots.add(generated.cert.der().clone()).unwrap();
+        roots
+            .add(CertificateDer::from_pem_slice(cert.as_bytes()).unwrap())
+            .unwrap();
         let config = rustls::ClientConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

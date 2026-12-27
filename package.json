@@ -1,6 +1,6 @@
 {
   "name": "pi-sandbox",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "engines": {
     "node": ">=24",
-    "bun": ">=1.4.4"
+    "bun": ">=1.4.5"
   },
   "scripts": {
     "build": "npm run build:application && node scripts/build-service.mjs",
@@ -52,10 +52,16 @@
     "esbuild": "^0.28.2",
     "eslint": "^9.39.1",
     "prettier": "^3.7.4",
+    "semver": "7.8.6",
     "typebox": "1.3.27",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.48.1",
-    "vitest": "^4.0.15"
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "semver": "$semver"
+    }
   },
   "workspaces": [
     "packages/*"

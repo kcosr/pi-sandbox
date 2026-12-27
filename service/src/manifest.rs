@@ -3,12 +3,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 
+use rustls::pki_types::{PrivateKeyDer, pem::PemObject};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::protocol::{CONFIG, Error, Result, normalized, text};
-use crate::sources::{protected_metadata, read_protected};
+use crate::sources::{protected_metadata, read_certificates, read_protected};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,11 +110,12 @@ impl Manifest {
             if !ids.insert(&listener.id) {
                 return Err(CONFIG);
             }
-            if let Some(path) = &listener.socket_path
-                && (!sockets.insert(path)
-                    || l.max_connections_per_uid < l.max_audit_sessions_per_principal + 8)
-            {
-                return Err(CONFIG);
+            if let Some(path) = &listener.socket_path {
+                if !sockets.insert(path)
+                    || l.max_connections_per_uid < l.max_audit_sessions_per_principal + 8
+                {
+                    return Err(CONFIG);
+                }
             }
             if let Some(address) = &listener.listen_address {
                 if l.max_connections_per_ip < 8 {
@@ -269,22 +271,14 @@ impl Listener {
         let Some(certificate) = &self.certificate_file else {
             return Ok(None);
         };
-        let certificate = read_protected(Path::new(certificate), 1024 * 1024, false, owner)?;
+        let certificates = read_certificates(certificate, owner)?;
         let key = read_protected(
             Path::new(self.private_key_file.as_deref().ok_or(CONFIG)?),
             1024 * 1024,
             true,
             owner,
         )?;
-        let certificates = rustls_pemfile::certs(&mut certificate.as_slice())
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| CONFIG)?;
-        if certificates.is_empty() {
-            return Err(CONFIG);
-        }
-        let key = rustls_pemfile::private_key(&mut key.as_slice())
-            .map_err(|_| CONFIG)?
-            .ok_or(CONFIG)?;
+        let key = PrivateKeyDer::from_pem_reader(key.as_slice()).map_err(|_| CONFIG)?;
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut config = rustls::ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
@@ -370,22 +364,41 @@ mod tests {
     #[test]
     fn tls_keys_must_match_before_activation() {
         let mut f = Fixture::new();
-        let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-        let other = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-        f.listener.certificate_file = Some(
-            f.write("cert.pem", generated.cert.pem(), false)
-                .to_str()
-                .unwrap()
-                .into(),
-        );
-        f.listener.private_key_file = Some(
-            f.write("key.pem", generated.key_pair.serialize_pem(), true)
-                .to_str()
-                .unwrap()
-                .into(),
-        );
+        let (cert, key) = f.tls_material();
+        let (other_cert, other) = f.tls_material();
+        f.listener.certificate_file =
+            Some(f.write("cert.pem", &cert, false).to_str().unwrap().into());
+        f.listener.private_key_file = Some(f.write("key.pem", &key, true).to_str().unwrap().into());
         assert!(f.listener.tls(f.owner).unwrap().is_some());
-        f.write("key.pem", other.key_pair.serialize_pem(), true);
+        f.write("key.pem", &other, true);
+        assert!(f.listener.tls(f.owner).is_err());
+
+        // Only the first private key is selected, even when more PEM blocks follow.
+        f.write("key.pem", format!("{cert}{key}{other}"), true);
+        assert!(f.listener.tls(f.owner).unwrap().is_some());
+        f.write("key.pem", format!("{other}{key}"), true);
+        assert!(f.listener.tls(f.owner).is_err());
+        f.write("key.pem", &cert, true);
+        assert!(f.listener.tls(f.owner).is_err());
+        let malformed = "-----BEGIN PRIVATE KEY-----\n!\n-----END PRIVATE KEY-----\n";
+        f.write("key.pem", format!("{malformed}{key}"), true);
+        assert!(f.listener.tls(f.owner).is_err());
+        f.write("key.pem", format!("{key}{malformed}"), true);
+        assert!(f.listener.tls(f.owner).unwrap().is_some());
+
+        f.write("key.pem", key, true);
+        f.write("cert.pem", format!("{cert}{other_cert}"), false);
+        let chain =
+            read_certificates(f.listener.certificate_file.as_deref().unwrap(), f.owner).unwrap();
+        assert_eq!(chain.len(), 2);
+        assert!(f.listener.tls(f.owner).unwrap().is_some());
+        f.write("cert.pem", "", false);
+        assert!(f.listener.tls(f.owner).is_err());
+        f.write(
+            "cert.pem",
+            format!("{cert}-----BEGIN CERTIFICATE-----\n"),
+            false,
+        );
         assert!(f.listener.tls(f.owner).is_err());
     }
 }

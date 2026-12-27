@@ -45,7 +45,7 @@ release versions remain independent from upstream and extension package
 versions; see [versions and releases](../docs/releases.md).
 
 The release contains one prebuilt Bun application named `pi-sandbox`, built with
-Bun 1.4.4 or newer so explicit service CA lists replace the runtime trust store.
+Bun 1.4.5 or newer for the embedded HTTP/3 fix and isolated explicit CA trust.
 Compiled tests must cover public/custom roots under hostile startup CA settings.
 The Pi Sandbox extension remains a separately maintained source module but is imported
 by the private entry point and compiled into that executable. The extension is
@@ -291,19 +291,24 @@ source, identity and deployment contract.
 
 ## Required Pi patch behavior
 
-Keep the patch series as small and generic as practical. Only supported managed
-features and their admission boundaries justify downstream patches. Do not add
+Keep the patch series as small and generic as practical. Limit downstream
+changes to managed features, their admission boundaries and security updates
+for dependencies used by or distributed with the pinned release. Do not add
 repairs for native providers or other integrations excluded from the managed
 product. Against Pi 1.11.0 the
-ordered series has three subject patches:
+ordered series has four patches:
 
 | Patch                             | Integration responsibility                                                                                                                     |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0001-managed-runtime.patch`      | Entry-point and SDK hooks, tool exclusion, sharing, lifecycle, skills, display, selected host tools, input admission and resume/cache defaults |
 | `0002-managed-mcp-codemode.patch` | Injected MCP connections, bounded transports, catalog admission and Code Mode execution limits                                                 |
 | `0003-managed-model-auth.patch`   | Configured compatible-model catalogs, captured environment and administrative-only model credentials                                           |
+| `0004-dependency-security.patch`  | Pin fixed semver, Vite and Rolldown versions in Pi's workspace and refresh the generated coding-agent install lock                             |
 
-Together they provide these seams:
+Check the patched locks during release verification. On the next Pi upgrade,
+drop dependency patch hunks covered by the new upstream locks.
+
+The managed integration hooks provide these seams:
 
 1. `main()` accepts a caller-provided model-runtime factory and consistently
    uses it for interactive startup and every authentication path, including

@@ -1,5 +1,11 @@
 # What's New
 
+## 0.16.1 - 2026-12-26
+
+### Security updates
+
+- This patch updates dependencies in the client and configuration service. Administrators can upgrade from 0.16.0 without changing policy, models or service settings.
+
 ## 0.16.0 - 2026-12-26
 
 ### Pi 1.11.0

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { access, chmod, copyFile, mkdir } from "node:fs/promises";
+import { chmod, copyFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findCargo } from "./build/cargo.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const serviceRoot = join(repositoryRoot, "service");
@@ -23,7 +24,7 @@ if (process.platform !== "linux" || target === undefined) {
   );
 }
 
-const cargo = await findCargo();
+const cargo = findCargo();
 const environment = { ...process.env };
 delete environment.NODE_ENV;
 delete environment.RUSTFLAGS;
@@ -53,22 +54,6 @@ await copyFile(built, output);
 await chmod(output, 0o755);
 await assertStaticExecutable(output);
 await assertNoBuildPaths(output);
-
-async function findCargo() {
-  const candidates = [process.env.CARGO, join(homedir(), ".cargo/bin/cargo"), "cargo"].filter(
-    (candidate) => candidate !== undefined,
-  );
-  for (const candidate of candidates) {
-    if (candidate === "cargo") return candidate;
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {
-      // Try the next candidate.
-    }
-  }
-  throw new Error("cargo is required to build the managed service");
-}
 
 async function assertStaticExecutable(path) {
   let outputText = "";

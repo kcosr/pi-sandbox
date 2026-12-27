@@ -13,7 +13,7 @@ import {
   parseReleaseArguments,
   ReleaseArgumentError,
 } from "../build-release.mjs";
-import { verifyRelease } from "../verify-release.mjs";
+import { verifyRelease, withVerifiedOutput } from "../verify-release.mjs";
 import { validateWhatsNewFile } from "../build/whats-new.mjs";
 import { createReleaseVerification, runVerificationCommand } from "./release-verification.mjs";
 import {
@@ -224,10 +224,18 @@ test("selects and validates the packaged What's New file", async () => {
 });
 
 test("release compilation requires a stable Bun with isolated explicit trust", () => {
-  for (const version of ["1.4.4", "1.4.5", "1.5.0", "2.0.0"])
+  for (const version of ["1.4.5", "1.4.6", "1.5.0", "2.0.0"])
     assert.equal(assertBunVersion(version), version);
-  for (const version of ["1.3.14", "1.4.3", "0.99.0", "1.4.4-canary.1", "1.04.4", "invalid"])
-    assert.throws(() => assertBunVersion(version), /Bun 1\.4\.4 or newer stable/);
+  for (const version of [
+    "1.3.14",
+    "1.4.3",
+    "1.4.4",
+    "0.99.0",
+    "1.4.5-canary.1",
+    "1.04.5",
+    "invalid",
+  ])
+    assert.throws(() => assertBunVersion(version), /Bun 1\.4\.5 or newer stable/);
 });
 
 test("an old Bun is rejected before build output or temporary source mutation", async () => {
@@ -251,7 +259,7 @@ test("an old Bun is rejected before build output or temporary source mutation", 
         },
       );
       assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stderr, /Bun 1\.4\.4 or newer stable.*found 1\.3\.14/);
+      assert.match(result.stderr, /Bun 1\.4\.5 or newer stable.*found 1\.3\.14/);
       assert.equal(result.stdout, "");
     }
     assert.deepEqual((await readdir(temporary)).sort(), ["bin", "output"]);
@@ -268,7 +276,7 @@ test("build-only rejects a bad source pin and cleans its temporary tree", async 
     const archive = join(temporary, "wrong-source.tar.gz");
     const bin = join(temporary, "bin");
     await mkdir(bin);
-    await writeFile(join(bin, "bun"), "#!/bin/sh\nprintf '1.4.4\\n'\n", { mode: 0o755 });
+    await writeFile(join(bin, "bun"), "#!/bin/sh\nprintf '1.4.5\\n'\n", { mode: 0o755 });
     await writeFile(archive, "invalid source bytes");
     const result = spawnSync(
       process.execPath,
@@ -613,4 +621,73 @@ test("workspace-mode smoke prepares an omitted-common-policy fixture before laun
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+test("a failed artifact audit leaves no new artifacts and preserves previous output", async (t) => {
+  const out = await mkdtemp(join(tmpdir(), "ps-audit-output-"));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const file = join(out, "archive.tar.gz");
+  await writeFile(file, "previous");
+  await assert.rejects(
+    withVerifiedOutput({ out }, async (stage) => {
+      await writeFile(join(stage, "archive.tar.gz"), "unverified");
+      throw new Error("SBOM rejected");
+    }),
+    /SBOM rejected/,
+  );
+  assert.deepEqual(await readdir(out), ["archive.tar.gz"]);
+  assert.equal(await readFile(file, "utf8"), "previous");
+  await withVerifiedOutput({ out }, (stage) =>
+    writeFile(join(stage, "archive.tar.gz"), "verified"),
+  );
+  assert.equal(await readFile(file, "utf8"), "verified");
+});
+
+test("verify:release fails before any suite or build when the advisory lookup is unavailable", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "ps-no-advisories-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, "bun"), "#!/bin/sh\nprintf '1.4.5\\n'\n", { mode: 0o755 });
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import {verifyRelease} from "./scripts/verify-release.mjs";
+    globalThis.fetch = async () => new Response("", {status:503});
+    await verifyRelease(["--out",process.env.TMPDIR]);
+  `,
+    ],
+    {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      timeout: 10000,
+      env: { ...process.env, PATH: directory, TMPDIR: directory },
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /npm advisory lookup failed with HTTP 503/);
+  assert.doesNotMatch(result.stdout, /==>/);
+  assert.deepEqual(await readdir(directory), ["bun"]);
+});
+
+test("verified macOS output never replaces existing installers, images or checksums", async (t) => {
+  const out = await mkdtemp(join(tmpdir(), "ps-installer-output-"));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const names = ["release.pkg", "release.pkg.sha256", "release.dmg", "release.dmg.sha256"];
+  const stageFiles = async (stage) => {
+    for (const name of names) await writeFile(join(stage, name), "new");
+  };
+  for (const existing of names) {
+    const path = join(out, existing);
+    await writeFile(path, "previous");
+    await assert.rejects(withVerifiedOutput({ out, macosPackage: true }, stageFiles), {
+      code: "EEXIST",
+    });
+    assert.deepEqual(await readdir(out), [existing]);
+    assert.equal(await readFile(path, "utf8"), "previous");
+    await rm(path);
+  }
+  await withVerifiedOutput({ out, macosPackage: true }, stageFiles);
+  assert.deepEqual((await readdir(out)).sort(), names.sort());
 });

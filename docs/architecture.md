@@ -738,7 +738,7 @@ HTTPS as administrative bootstrap. Each request creates a direct, unpooled Undic
 client with explicit socket/TLS options, independent of Pi's global dispatcher.
 The pinned transport submodules bypass Bun's package shim; Undici owns HTTP
 framing and a bounded response-prefix check enforces version 1.1. Compiled clients
-require Bun 1.4.4 or newer for isolated explicit CA trust. Local-file builds may compile that endpoint
+require Bun 1.4.5 or newer, including the explicit CA trust and HTTP/3 fixes. Local-file builds may compile that endpoint
 for optional auditing. The daemon attributes Unix requests to kernel UID/PID and
 HTTPS requests to authenticated username assertions, and stamps schema-7 records
 with explicit provenance and local/service policy origin.

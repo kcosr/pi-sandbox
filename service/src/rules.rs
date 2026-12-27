@@ -1551,10 +1551,10 @@ pub(crate) fn validate_environment(value: &serde_json::Value) -> bool {
 }
 pub(crate) fn validate_tool(value: &serde_json::Value, tool: &str) -> bool {
     let mut value = value.clone();
-    if tool == "bash"
-        && let Some(map) = value.as_object_mut()
-    {
-        map.remove("command_sets");
+    if tool == "bash" {
+        if let Some(map) = value.as_object_mut() {
+            map.remove("command_sets");
+        }
     }
     serde_json::from_value::<SubjectPolicy>(value).is_ok_and(|p| {
         let mut tools = ToolOverrides::default();

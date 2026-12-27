@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { access } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findCargo } from "./build/cargo.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const serviceRoot = join(repositoryRoot, "service");
 const manifest = join(serviceRoot, "Cargo.toml");
-const cargo = await findCargo();
+const cargo = findCargo();
 const environment = { ...process.env };
 delete environment.NODE_ENV;
 
@@ -29,22 +28,6 @@ for (const args of [
   ["test", "--manifest-path", manifest, "--locked", "--offline"],
 ]) {
   await run(cargo, args);
-}
-
-async function findCargo() {
-  const candidates = [process.env.CARGO, join(homedir(), ".cargo/bin/cargo"), "cargo"].filter(
-    (candidate) => candidate !== undefined,
-  );
-  for (const candidate of candidates) {
-    if (candidate === "cargo") return candidate;
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {
-      // Try the next candidate.
-    }
-  }
-  throw new Error("cargo is required to test the managed service");
 }
 
 function run(command, args) {
