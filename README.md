@@ -194,8 +194,8 @@ Use `install.sh --replace-config` only when intentionally replacing local defaul
 Service-profile client packages contain no local policy or model defaults.
 See [installation and operation](docs/installation.md).
 
-Pi Sandbox `0.16.0` uses Pi `1.11.0`.
-A clean build at tag `v0.16.0` displays `1.11.0+ps.0.16.0` in
+Pi Sandbox `0.16.1` uses Pi `1.11.0`.
+A clean build at tag `v0.16.1` displays `1.11.0+ps.0.16.1` in
 `pi-sandbox --version` and the TUI header.
 Development builds add source identity. See [versions and releases](docs/releases.md)
 for the independent version numbers and source-only GitHub release process.

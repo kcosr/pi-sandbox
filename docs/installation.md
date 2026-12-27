@@ -205,7 +205,7 @@ the compiled endpoint. See [configuration modes](configuration.md).
 ## Building a release
 
 The product version is independent of the pinned Pi version. The release at
-product tag `v0.16.0` displays `1.11.0+ps.0.16.0` in `pi-sandbox --version` and
+product tag `v0.16.1` displays `1.11.0+ps.0.16.1` in `pi-sandbox --version` and
 the TUI header. Untagged builds include a development suffix and Git revision;
 modified builds also include `.dirty`. Source execution and application builds
 without Git metadata use `.dev.source`; `npm run build:application` supports
@@ -237,8 +237,9 @@ env -u NODE_ENV npm run build:release
 verifies pinned source hashes, configuration and distribution inputs, package
 layout, SBOM, manifests, checksums, version and installation metadata. It does
 not start operational sessions or require a running policy or audit service.
-Use `verify:release` with the same arguments when qualification is wanted: it
-runs the full repository suites, patched-Pi API/integration/theme tests and
+For release qualification, run `verify:release` with the same arguments. It
+requires [current advisory data](testing.md#dependency-advisories) and runs
+the full repository suites, patched-Pi API/integration/theme tests and
 packaged-runtime smoke checks as well as the same build/package/integrity path.
 There is no test-skipping flag and no need to edit source to package a build.
 For example, `--pi-source-archive /path/to/pi-1.11.0-source.tar.gz` supplies the
@@ -750,7 +751,8 @@ actual JavaScript bundle inputs, selected compiled extensions, Bun version,
 packaged native assets and executable hashes, and bundled
 Bubblewrap when selected. The independent service SBOM records pinned Rust/TLS runtime and build dependencies.
 System libraries and Bun's internal third-party dependencies are outside the
-inventory's stated coverage. Supply the SBOM alongside the matching release
+inventory's stated coverage. Release verification checks the packaged npm and
+Cargo inventories against current advisories. Supply the SBOM alongside the matching release
 when using dependency scanners.
 
 ## Ordinary Pi extension packages

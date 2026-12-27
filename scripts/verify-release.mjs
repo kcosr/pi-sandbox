@@ -3,6 +3,14 @@
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { serviceArchivePath } from "./build-service-release.mjs";
+import { readBuildVersion } from "./build/version.mjs";
+import {
+  auditNpmLock,
+  auditService,
+  auditClientSbom,
+  verifyServiceArchive,
+} from "./checks/release-advisories.mjs";
 import { loadDistribution } from "./build/distribution.mjs";
 import {
   assertBunVersion,
@@ -17,7 +25,7 @@ export async function verifyRelease(buildArguments) {
   const parsedArguments = parseReleaseArguments(buildArguments);
   if (parsedArguments.help) {
     process.stdout.write(
-      "verify:release runs the complete verification suite, then builds and tests the release.\n",
+      "verify:release checks current dependency advisories, runs the complete suite and verifies the packaged release.\n",
     );
     await buildRelease(buildArguments);
     return;
@@ -54,6 +62,9 @@ export async function verifyRelease(buildArguments) {
   }
   environment.PI_SANDBOX_TEST_TMPDIR ??= "/var/tmp";
 
+  await auditNpmLock("Sandbox package-lock.json", repositoryRoot);
+  const auditedCrates =
+    process.platform === "linux" ? await auditService(repositoryRoot) : undefined;
   const commonChecks = [
     ["npm", ["run", "format:check"]],
     ["npm", ["run", "lint"]],
@@ -62,7 +73,7 @@ export async function verifyRelease(buildArguments) {
     ["npm", ["run", "test:distribution"]],
     ["npm", ["run", "test:version"]],
     [process.execPath, ["--test", "scripts/test/release-workflow.mjs"]],
-    [process.execPath, ["--test", "scripts/test/sbom.mjs"]],
+    [process.execPath, ["--test", "scripts/test/sbom.mjs", "scripts/test/release-advisories.mjs"]],
     ["npm", ["run", "test:unit"]],
     ["npm", ["run", "test:integration"]],
     ["npm", ["run", "test:e2e"]],
@@ -108,8 +119,25 @@ export async function verifyRelease(buildArguments) {
     await runVerificationCommand(command, args, { cwd: repositoryRoot, env: environment });
   }
 
-  // Both callbacks are mandatory in this workflow; there is no test-skipping option.
-  await buildRelease(buildArguments, createReleaseVerification(environment));
+  const checksForBuild = createReleaseVerification(environment);
+  await buildRelease(buildArguments, {
+    async verifyPiDependencies(sourceRoot) {
+      await auditNpmLock("patched Pi package-lock.json", sourceRoot);
+      await auditNpmLock(
+        "Pi installer package-lock.json",
+        join(sourceRoot, "packages/coding-agent/install-lock"),
+      );
+    },
+    verifyPatchedSource: checksForBuild.verifyPatchedSource,
+    async verifyPackagedRelease(context) {
+      await auditClientSbom(context);
+      await checksForBuild.verifyPackagedRelease(context);
+    },
+  });
+  if (auditedCrates) {
+    const { productVersion } = await readBuildVersion(repositoryRoot);
+    verifyServiceArchive(serviceArchivePath(parsedArguments.out, productVersion), auditedCrates);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

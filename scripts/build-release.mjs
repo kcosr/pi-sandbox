@@ -461,7 +461,10 @@ async function inspectReleasePayload(payloadRoot, expectedIdentity, requiredFile
 }
 
 /** Build/package integrity is unconditional; only the verifier supplies test callbacks. */
-export async function buildRelease(argv, { verifyPatchedSource, verifyPackagedRelease } = {}) {
+export async function buildRelease(
+  argv,
+  { verifyPiDependencies, verifyPatchedSource, verifyPackagedRelease } = {},
+) {
   const options = parseReleaseArguments(argv);
   if (options.help) {
     usage();
@@ -530,6 +533,7 @@ export async function buildRelease(argv, { verifyPatchedSource, verifyPackagedRe
     await mkdir(sourceExtraction);
     const sourceRoot = await extractSource(sourceArchive, sourceExtraction, lock);
     const patches = await applyPatches(sourceRoot);
+    await verifyPiDependencies?.(sourceRoot);
     const { platform, bunTarget, os } = target;
     const cleanEnvironment = cleanBuildEnvironment();
 

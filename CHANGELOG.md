@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.16.1 - 2026-12-26
+
+### Fixed
+
+- Update the bundled `semver` dependency to 7.8.6 and patch Vite, Rolldown
+  and related test tooling in the Sandbox and pinned Pi dependency trees.
+- Update the service's vendored TLS, JSON and asynchronous I/O dependencies.
+  Rebuild both the client and daemon to pick up the fixes. Pi 1.11.0,
+  policy schema 18 and the service protocol are unchanged.
+
+### Added
+
+- Check current dependency advisories and packaged component inventories
+  during release verification.
+
 ## 0.16.0 - 2026-12-26
 
 ### Breaking changes

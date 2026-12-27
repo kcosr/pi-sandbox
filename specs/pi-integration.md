@@ -291,19 +291,24 @@ source, identity and deployment contract.
 
 ## Required Pi patch behavior
 
-Keep the patch series as small and generic as practical. Only supported managed
-features and their admission boundaries justify downstream patches. Do not add
+Keep the patch series as small and generic as practical. Limit downstream
+changes to managed features, their admission boundaries and security updates
+for dependencies installed by the build. Do not add
 repairs for native providers or other integrations excluded from the managed
 product. Against Pi 1.11.0 the
-ordered series has three subject patches:
+ordered series has four patches:
 
 | Patch                             | Integration responsibility                                                                                                                     |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0001-managed-runtime.patch`      | Entry-point and SDK hooks, tool exclusion, sharing, lifecycle, skills, display, selected host tools, input admission and resume/cache defaults |
 | `0002-managed-mcp-codemode.patch` | Injected MCP connections, bounded transports, catalog admission and Code Mode execution limits                                                 |
 | `0003-managed-model-auth.patch`   | Configured compatible-model catalogs, captured environment and administrative-only model credentials                                           |
+| `0004-dependency-security.patch`  | Pin fixed semver, Vite and Rolldown versions in Pi's workspace and refresh the generated coding-agent install lock                             |
 
-Together they provide these seams:
+Check the patched locks during release verification. On the next Pi upgrade,
+drop dependency patch hunks covered by the new upstream locks.
+
+The managed integration hooks provide these seams:
 
 1. `main()` accepts a caller-provided model-runtime factory and consistently
    uses it for interactive startup and every authentication path, including

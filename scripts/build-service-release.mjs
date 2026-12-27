@@ -40,6 +40,9 @@ async function inventory(root, prefix = "") {
   }
   return result;
 }
+export function serviceArchivePath(out, productVersion) {
+  return join(out, `pi-sandbox-service-${productVersion}-linux-${process.arch}.tar.gz`);
+}
 export async function buildServiceRelease(out) {
   if (process.platform !== "linux" || !["x64", "arm64"].includes(process.arch))
     throw new Error("service releases require native Linux x64 or arm64");
@@ -170,10 +173,7 @@ export async function buildServiceRelease(out) {
         .join(""),
     );
     await mkdir(out, { recursive: true });
-    const archive = join(
-      out,
-      `pi-sandbox-service-${version.productVersion}-linux-${process.arch}.tar.gz`,
-    );
+    const archive = serviceArchivePath(out, version.productVersion);
     run("tar", [
       "--sort=name",
       "--mtime=@0",

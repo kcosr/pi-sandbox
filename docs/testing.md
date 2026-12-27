@@ -617,10 +617,40 @@ Managed MCP OAuth verification covers three layers.
 - `scripts/test/mcp-oauth-smoke.mjs` uses a loopback Broker-style fixture to
   verify login and logout through the compiled managed CLI.
 
+## Dependency advisories
+
+`npm run verify:release` runs the following release checks separately from the
+offline tests. They require network access even with a local Pi archive.
+`build:release` remains a packaging and integrity check.
+
+- The verifier submits package names and exact versions to the npm registry's
+  [bulk advisory endpoint](https://registry.npmjs.org/-/npm/v1/security/advisories/bulk).
+  It checks the Sandbox lockfile, the patched Pi workspace and installer
+  lockfiles, and npm packages from the extracted client SBOM. Lockfile checks
+  include nested, development and platform-specific packages. The SBOM covers
+  bundled packages even when they came from development dependencies.
+- Linux verification requires `cargo-audit` (tested with 0.22.2). It fetches
+  the [RustSec database](https://github.com/RustSec/advisory-db) and checks
+  the full service lockfile, including test dependencies. Each crate in the
+  packaged service SBOM must match an audited version and SHA-256 checksum.
+- These checks cover npm and Cargo packages. Review Bun, system libraries,
+  native binaries and externally supplied tools separately when qualifying
+  the distribution. Keep the dated verification log with the artifact hashes.
+
+A failed lookup, invalid report, vulnerability or Cargo warning blocks
+qualification. Fix the dependency and rerun verification. If a finding cannot
+be resolved, commit a reviewed exception to
+`scripts/checks/advisory-exceptions.json` with the exact `id` (GHSA, RustSec or
+`yanked`), package `name`, exact `version`, a nonempty `reason` describing the
+risk and mitigation, and `expires` as a UTC date (`YYYY-MM-DD`). Exceptions
+stop applying at the start of that day. There is no command-line bypass.
+
 ## Local release verification
 
 Linux release testing runs locally with Node.js 24, Bun 1.4.4 or newer stable, Rust/Cargo 1.85 or newer,
-and Bubblewrap through `npm run verify:release`. macOS release testing runs on
+Bubblewrap and the OpenSSL CLI with EC P-256 and `req -addext` support for temporary
+test certificates. The service uses rustls at runtime. Run `npm run verify:release`.
+macOS release testing runs on
 the target architecture with Node.js 24, Bun 1.4.4 or newer stable, and the system prerequisites or
 selected native tool bundle. It builds and validates the native archive with
 Seatbelt selected by default and qualifies both Seatbelt and explicit direct
