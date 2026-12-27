@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
-const property = (name, value) => ({ name: `pi-sandbox:${name}`, value: String(value) });
+const property = (name, value) => ({
+  name: `pi-sandbox:${name}`,
+  value: String(value),
+});
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 // Resolve actual bundle inputs rather than treating every installed development
 // dependency as shipped code. Scoped/nested packages use their nearest manifest.
-export async function bundledPackages(metafile, cwd) {
+export async function bundledPackages(metafile, cwd, localRoot) {
   const packages = new Map();
   for (const input of Object.keys(metafile.inputs)) {
     if (input.includes(":") && !input.startsWith("/")) continue;
@@ -20,6 +23,13 @@ export async function bundledPackages(metafile, cwd) {
         if (error.code !== "ENOENT") throw error;
       }
       if (manifest?.name && manifest.version) {
+        // Sandbox and its workspace packages already have their own product
+        // and extension identities. They are not public npm dependencies.
+        if (localRoot) {
+          const path = relative(localRoot, directory);
+          if (path === "" || (path.startsWith(`packages${sep}`) && path.split(sep).length === 2))
+            break;
+        }
         packages.set(`${manifest.name}@${manifest.version}`, manifest);
         break;
       }
@@ -55,6 +65,7 @@ export async function createSbom({
     ...(await bundledPackages(JSON.parse(await readFile(bunMetafile, "utf8")), codingAgentRoot)),
     ...(await bundledPackages(
       JSON.parse(await readFile(join(repositoryRoot, "dist/private/bundle-metafile.json"), "utf8")),
+      repositoryRoot,
       repositoryRoot,
     )),
   ];

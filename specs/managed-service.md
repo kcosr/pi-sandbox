@@ -198,8 +198,8 @@ CA-file, proxy, endpoint and insecure-TLS environment settings cannot replace th
 endpoint trust or routing. Reject redirects; do not send authentication to a
 different origin. Service hostname resolution is normal DNS under this TLS trust.
 
-Release builds require Bun 1.4.4 or newer. Compiled qualification found that older
-Bun versions augmented an explicit CA list with the default trust store, including
+Release builds require Bun 1.4.5 or newer for the embedded HTTP/3 fix.
+Compiled qualification found that Bun versions before 1.4.4 augmented an explicit CA list with the default trust store, including
 host/environment roots. Use the upstream corrected TLS implementation; do not
 weaken the replacement-trust contract or add an application certificate verifier.
 The compiled matrix must exercise both the public-root default and custom bundle

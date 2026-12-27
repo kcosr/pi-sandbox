@@ -169,7 +169,9 @@ required only for Linux Bubblewrap mode.
 GitHub releases contain source and release notes, without uploaded binaries.
 Build a deployment archive from a source checkout first. Install the documented
 [build prerequisites](docs/installation.md#building-a-release), including Node 24
-and Rust/Cargo 1.85+ for Linux, then run:
+and Bun 1.4.5+. Release verification requires network access for dependency
+checks. On Linux, install the [verification prerequisites](docs/testing.md#local-release-verification),
+including cargo-audit and the Rust 1.85.0 toolchain, then run
 
 ```sh
 env -u NODE_ENV npm ci
@@ -264,8 +266,8 @@ env -u NODE_ENV npm ci
 env -u NODE_ENV npm run verify:release
 ```
 
-Tests are offline and never contact a live model provider. See
-[testing](docs/testing.md).
+The tests run offline and never contact a model provider. Release verification
+also requires [live dependency advisory checks](docs/testing.md#dependency-advisories).
 
 ## Documentation
 

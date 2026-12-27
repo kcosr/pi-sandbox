@@ -1,9 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { glob, mkdtemp, readFile, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseToml } from "@iarna/toml";
 import semver from "semver";
+import { findCargo } from "../build/cargo.mjs";
+import { checkCratesIndex } from "./crates-index.mjs";
 import exceptions from "./advisory-exceptions.json" with { type: "json" };
 
 const registry = "https://registry.npmjs.org/-/npm/v1/security/advisories/bulk";
@@ -16,12 +18,17 @@ export function checkFindings(label, findings, policy = exceptions, now = new Da
   const today = now.toISOString().slice(0, 10);
   for (const rule of policy) {
     if (
-      !rule.id ||
-      !rule.name ||
-      !semver.valid(rule.version) ||
+      Object.keys(rule).sort().join(",") !== "expires,id,name,reason,version" ||
+      typeof rule.id !== "string" ||
+      !rule.id.trim() ||
+      typeof rule.name !== "string" ||
+      !rule.name.trim() ||
+      !rule.version ||
+      semver.valid(rule.version) !== rule.version ||
       typeof rule.reason !== "string" ||
       !rule.reason.trim() ||
       !/^\d{4}-\d\d-\d\d$/u.test(rule.expires) ||
+      !Number.isFinite(Date.parse(rule.expires)) ||
       new Date(rule.expires).toISOString().slice(0, 10) !== rule.expires ||
       rule.expires <= today
     )
@@ -68,6 +75,9 @@ export async function auditNpm(label, packages, request = globalThis.fetch) {
   }
   if (!versions.size) throw new Error(`${label} has no npm packages`);
   const body = Object.fromEntries(Array.from(versions, ([name, values]) => [name, [...values]]));
+  // Expect a known advisory even on a clean inventory. Never mask an actual
+  // lockfile or SBOM occurrence of the control version.
+  body.semver = [...new Set([...(body.semver ?? []), "7.8.5"])];
   console.log(`Checking ${label} against npm (${versions.size} packages)`);
   const response = await request(registry, {
     method: "POST",
@@ -79,27 +89,47 @@ export async function auditNpm(label, packages, request = globalThis.fetch) {
   if (!response.ok) throw new Error(`npm advisory lookup failed with HTTP ${response.status}`);
   const report = await response.json();
   if (!isObject(report)) throw new Error("Invalid npm advisory report");
+  let controlFound = false;
   const findings = [];
   for (const [name, advisories] of Object.entries(report)) {
-    if (!versions.has(name) || !Array.isArray(advisories))
+    if (!Object.hasOwn(body, name) || !Array.isArray(advisories) || !advisories.length)
       throw new Error(`Invalid npm advisory response for ${name}`);
     for (const advisory of advisories) {
       const id = advisory.url?.match(/^https:\/\/github\.com\/advisories\/(GHSA-[\w-]+)$/u)?.[1];
       const range = advisory.vulnerable_versions;
       if (!id || typeof range !== "string" || !range || !semver.validRange(range))
         throw new Error(`Invalid npm advisory for ${name}`);
-      for (const version of versions.get(name)) {
+      if (name === "semver" && id === "GHSA-rfgr-cjwv-66j6" && semver.satisfies("7.8.5", range))
+        controlFound = true;
+      for (const version of versions.get(name) ?? []) {
         if (semver.satisfies(version, range, { includePrerelease: true })) {
-          findings.push({ id, name, version, detail: `${advisory.severity} ${advisory.url}` });
+          findings.push({
+            id,
+            name,
+            version,
+            detail: `${advisory.severity} ${advisory.url}`,
+          });
         }
       }
     }
   }
+  if (!controlFound) throw new Error("npm advisory lookup omitted the semver positive control");
   checkFindings(label, findings);
 }
 
-export async function auditNpmLock(label, root) {
-  await auditNpm(label, npmLockPackages(await readJson(join(root, "package-lock.json"))));
+export async function auditNpmLock(label, root, request) {
+  await auditNpm(label, npmLockPackages(await readJson(join(root, "package-lock.json"))), request);
+}
+
+export async function auditPiDependencies(sourceRoot, request) {
+  await auditNpmLock("patched Pi package-lock.json", sourceRoot, request);
+  const agent = join(sourceRoot, "packages/coding-agent");
+  await auditNpmLock("Pi installer package-lock.json", join(agent, "install-lock"), request);
+  for await (const path of glob("examples/**/package-lock.json", {
+    cwd: agent,
+  })) {
+    await auditNpm(`Pi ${path}`, npmLockPackages(await readJson(join(agent, path))), request);
+  }
 }
 
 export function checkCargoReport(report, status, count) {
@@ -124,14 +154,14 @@ export function checkCargoReport(report, status, count) {
     throw new Error("Incomplete, filtered or unsuccessful cargo audit report");
   console.log(`Checked ${count} Rust packages against RustSec ${database["last-commit"]}`);
   const findings = [...vulnerabilities.list, ...Object.values(warnings).flat()].map((item) => {
-    const id = item.kind === "yanked" ? "yanked" : item.advisory?.id;
+    const id = item.advisory?.id;
     if (!id || !item.package?.name || !semver.valid(item.package.version))
       throw new Error("Invalid RustSec finding");
     return {
       id,
       name: item.package.name,
       version: item.package.version,
-      detail: item.advisory?.title ?? "withdrawn crate",
+      detail: item.advisory.title,
     };
   });
   checkFindings("service/Cargo.lock", findings);
@@ -146,9 +176,10 @@ export async function auditService(root) {
   let result;
   try {
     result = spawnSync(
-      "cargo",
+      findCargo(),
       [
         "audit",
+        "--no-yanked",
         "--json",
         "--file",
         file,
@@ -158,7 +189,15 @@ export async function auditService(root) {
         "https://github.com/RustSec/advisory-db.git",
       ],
       {
-        cwd: root,
+        cwd: directory,
+        env: {
+          ...process.env,
+          HOME: directory,
+          CARGO_HOME: directory,
+          RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), ".rustup"),
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
         encoding: "utf8",
         timeout: 120000,
         maxBuffer: 8 * 1024 * 1024,
@@ -171,11 +210,9 @@ export async function auditService(root) {
   if (result.stderr) process.stderr.write(result.stderr);
   if (!result.stdout) throw new Error("cargo audit failed to produce a report");
   checkCargoReport(JSON.parse(result.stdout), result.status, lock.package.length);
-  return new Map(
-    lock.package
-      .filter((p) => p.source)
-      .map((p) => [`pkg:cargo/${p.name}@${p.version}`, p.checksum]),
-  );
+  const crates = lock.package.filter((p) => p.source);
+  checkFindings("service/Cargo.lock", await checkCratesIndex(crates));
+  return new Map(crates.map((p) => [`pkg:cargo/${p.name}@${p.version}`, p.checksum]));
 }
 
 function inventory(sbom, product) {
@@ -199,10 +236,10 @@ export function clientPackages(sbom) {
   });
 }
 
-export async function auditClientSbom({ installer, extractedRelease }) {
+export async function auditClientSbom({ installer, extractedRelease }, request) {
   const payload = installer?.extractedPayload ?? join(extractedRelease, "payload/pi-sandbox");
   const packages = clientPackages(await readJson(join(payload, "sbom.cdx.json")));
-  await auditNpm("packaged client SBOM", packages);
+  await auditNpm("packaged client SBOM", packages, request);
 }
 
 export function checkServiceSbom(sbom, audited) {

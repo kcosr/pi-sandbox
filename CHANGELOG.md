@@ -6,6 +6,11 @@
 
 ### Fixed
 
+- Build the client with Bun 1.4.5 or newer to include its
+  [HTTP/3 security fix](https://github.com/oven-sh/bun/security/advisories/GHSA-p268-p2w7-qr8x).
+  On Linux, verify that the selected Bubblewrap includes the fix for
+  [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx).
+  The default distribution uses the host's Bubblewrap.
 - Update the bundled `semver` dependency to 7.8.6 and patch Vite, Rolldown
   and related test tooling in the Sandbox and pinned Pi dependency trees.
 - Update the service's vendored TLS, JSON and asynchronous I/O dependencies.

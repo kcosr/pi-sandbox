@@ -24,7 +24,7 @@ native test fixtures through test-only `PI_SANDBOX_TEST_TOOL_BUNDLE`; product
 runtime code does not read this variable. Package paths must be outside writable
 workspaces, and Node/Bun acceptance must test the extracted package.
 
-Linux sandbox acceptance requires Bubblewrap, Node 24 and Bun 1.4.4+ stable and checks
+Linux sandbox acceptance requires Bubblewrap, Node 24 and Bun 1.4.5+ stable and checks
 both worker runtimes, conversation replacement and persistent background jobs.
 Direct acceptance also exercises ordinary and nested parallel tool calls.
 Git acceptance uses local HTTP repositories and scripted local model responses
@@ -118,7 +118,9 @@ To use a previously downloaded pinned Pi source archive, pass it through:
 env -u NODE_ENV npm run verify:release -- --pi-source-archive /path/to/pi-1.11.0-source.tar.gz
 ```
 
-The verifier runs formatting, lint, type checking, Rust service checks, unit,
+The verifier requires [online advisory checks](#dependency-advisories) and the
+[platform prerequisites](#local-release-verification). It runs formatting,
+lint, type checking, Rust service checks, unit,
 integration, real-Bubblewrap, package/install, build, archive inspection, and
 packaged executable diagnostic checks as distinct observable steps. A supported release
 host must execute the Bubblewrap suites rather than accepting a skip caused by
@@ -127,9 +129,12 @@ unavailable namespaces.
 `build:release` is the separate build/package/integrity entry point. It does
 not run behavioral tests. Both workflows check source pins, configuration,
 manifest/SBOM inventory, package layout and checksums. The verifier always
-supplies the builder's two verification checkpoints: patched-source API/negative
-controls plus upstream/theme suites, and the platform's packaged executable
-checks. No test list was removed or made opt-in by this separation.
+checks patched Pi dependencies before building Pi, runs the patched-source
+API controls and upstream/theme suites, and checks the extracted client SBOM
+before the packaged executable tests. Linux also checks the service archive.
+Output files move into place only after verification passes.
+`scripts/test/release-advisories.mjs` exercises scanner and inventory checks using
+offline fixtures.
 `scripts/test/release-workflow.mjs` checks import/CLI behavior, failure cleanup,
 verification environment propagation, platform selection and fixture isolation.
 The exact local production artifact retains its isolated runtime smoke with
@@ -603,8 +608,7 @@ extension. Automatic built-in factories remain disabled; managed MCP and code mo
 are composed inside the forced extension only when configured. For configurable builds it selects a temporary policy with `--config`
 and an invalid compiled default, proving the chosen TOML and model path appear
 in diagnostics. Managed builds must reject `--config` before reading policy.
-Both build modes should be exercised when changing configuration selection. A local source archive may replace the download so the entire
-release test remains offline.
+Both build modes should be exercised when changing configuration selection. A local source archive replaces only the Pi download.
 
 Managed MCP OAuth verification covers three layers.
 
@@ -626,13 +630,18 @@ offline tests. They require network access even with a local Pi archive.
 - The verifier submits package names and exact versions to the npm registry's
   [bulk advisory endpoint](https://registry.npmjs.org/-/npm/v1/security/advisories/bulk).
   It checks the Sandbox lockfile, the patched Pi workspace and installer
-  lockfiles, and npm packages from the extracted client SBOM. Lockfile checks
+  lockfiles, all Pi example lockfiles and external npm packages from the
+  extracted client SBOM. Each request must return the known advisory for
+  `semver@7.8.5`, even when the checked inventory is clean. Lockfile checks
   include nested, development and platform-specific packages. The SBOM covers
   bundled packages even when they came from development dependencies.
 - Linux verification requires `cargo-audit` (tested with 0.22.2). It fetches
   the [RustSec database](https://github.com/RustSec/advisory-db) and checks
-  the full service lockfile, including test dependencies. Each crate in the
-  packaged service SBOM must match an audited version and SHA-256 checksum.
+  the full service lockfile, including test dependencies. A separate check
+  queries the [crates.io index](https://doc.rust-lang.org/cargo/reference/registry-index.html)
+  at `index.crates.io` for each locked crate. Require an available record,
+  matching checksum and explicit withdrawal status. Each packaged service
+  crate must match an audited version and SHA-256 checksum.
 - These checks cover npm and Cargo packages. Review Bun, system libraries,
   native binaries and externally supplied tools separately when qualifying
   the distribution. Keep the dated verification log with the artifact hashes.
@@ -647,11 +656,15 @@ stop applying at the start of that day. There is no command-line bypass.
 
 ## Local release verification
 
-Linux release testing runs locally with Node.js 24, Bun 1.4.4 or newer stable, Rust/Cargo 1.85 or newer,
-Bubblewrap and the OpenSSL CLI with EC P-256 and `req -addext` support for temporary
-test certificates. The service uses rustls at runtime. Run `npm run verify:release`.
+Linux release testing uses Node.js 24+, stable Bun 1.4.5+, Bubblewrap,
+Rust/Cargo 1.85+, cargo-audit and the OpenSSL CLI with EC P-256 and
+`req -addext` support for temporary test certificates. The service uses rustls
+at runtime. Install Rust 1.85.0 with `rustup toolchain install 1.85.0 --profile minimal`
+before verification. The verifier checks all service targets offline with this
+minimum compiler in addition to the normal tests on the active toolchain.
+
 macOS release testing runs on
-the target architecture with Node.js 24, Bun 1.4.4 or newer stable, and the system prerequisites or
+the target architecture with Node.js 24, Bun 1.4.5 or newer stable, and the system prerequisites or
 selected native tool bundle. It builds and validates the native archive with
 Seatbelt selected by default and qualifies both Seatbelt and explicit direct
 execution. Generated artifacts are not committed.

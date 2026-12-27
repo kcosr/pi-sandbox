@@ -85,10 +85,10 @@ export function assertBunVersion(version) {
   if (
     !parts ||
     !parts.every(Number.isSafeInteger) ||
-    !(parts[0] > 1 || (parts[0] === 1 && (parts[1] > 4 || (parts[1] === 4 && parts[2] >= 4))))
+    !(parts[0] > 1 || (parts[0] === 1 && (parts[1] > 4 || (parts[1] === 4 && parts[2] >= 5))))
   ) {
     throw new Error(
-      `Bun 1.4.4 or newer stable is required for managed TLS trust isolation; found ${version}`,
+      `Bun 1.4.5 or newer stable is required for the embedded runtime security fixes; found ${version}`,
     );
   }
   return version;
@@ -471,8 +471,7 @@ export async function buildRelease(
     return;
   }
 
-  // Older Bun runtimes union ambient/system roots into an explicitly selected CA
-  // set. Refuse them before creating temporary trees or mutating build outputs.
+  // Compiled binaries embed Bun. Check the security minimum before writing output.
   const bunVersion = assertBunVersion((await capture("bun", ["--version"])).trim());
 
   const lockPath = join(repositoryRoot, "pi-source.lock.json");

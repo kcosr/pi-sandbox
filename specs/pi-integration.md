@@ -45,7 +45,7 @@ release versions remain independent from upstream and extension package
 versions; see [versions and releases](../docs/releases.md).
 
 The release contains one prebuilt Bun application named `pi-sandbox`, built with
-Bun 1.4.4 or newer so explicit service CA lists replace the runtime trust store.
+Bun 1.4.5 or newer for the embedded HTTP/3 fix and isolated explicit CA trust.
 Compiled tests must cover public/custom roots under hostile startup CA settings.
 The Pi Sandbox extension remains a separately maintained source module but is imported
 by the private entry point and compiled into that executable. The extension is
@@ -293,7 +293,7 @@ source, identity and deployment contract.
 
 Keep the patch series as small and generic as practical. Limit downstream
 changes to managed features, their admission boundaries and security updates
-for dependencies installed by the build. Do not add
+for dependencies used by or distributed with the pinned release. Do not add
 repairs for native providers or other integrations excluded from the managed
 product. Against Pi 1.11.0 the
 ordered series has four patches:

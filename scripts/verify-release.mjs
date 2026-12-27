@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serviceArchivePath } from "./build-service-release.mjs";
 import { readBuildVersion } from "./build/version.mjs";
 import {
   auditNpmLock,
+  auditPiDependencies,
   auditService,
   auditClientSbom,
   verifyServiceArchive,
@@ -82,6 +84,21 @@ export async function verifyRelease(buildArguments) {
     process.platform === "linux"
       ? [
           ...extensionChecks,
+          [
+            "rustup",
+            [
+              "run",
+              "1.85.0",
+              "cargo",
+              "check",
+              "--locked",
+              "--offline",
+              "--all-targets",
+              "--target-dir",
+              "target/msrv",
+            ],
+            join(repositoryRoot, "service"),
+          ],
           ["npm", ["run", "test:service"]],
           ["npm", ["run", "test:systemd"]],
           ["npm", ["run", "build"]],
@@ -114,29 +131,39 @@ export async function verifyRelease(buildArguments) {
           })();
   const checks = [...commonChecks, ...platformChecks];
 
-  for (const [command, args] of checks) {
+  for (const [command, args, cwd = repositoryRoot] of checks) {
     process.stdout.write(`\n==> ${command} ${args.join(" ")}\n`);
-    await runVerificationCommand(command, args, { cwd: repositoryRoot, env: environment });
+    await runVerificationCommand(command, args, { cwd, env: environment });
   }
 
   const checksForBuild = createReleaseVerification(environment);
-  await buildRelease(buildArguments, {
-    async verifyPiDependencies(sourceRoot) {
-      await auditNpmLock("patched Pi package-lock.json", sourceRoot);
-      await auditNpmLock(
-        "Pi installer package-lock.json",
-        join(sourceRoot, "packages/coding-agent/install-lock"),
-      );
-    },
-    verifyPatchedSource: checksForBuild.verifyPatchedSource,
-    async verifyPackagedRelease(context) {
-      await auditClientSbom(context);
-      await checksForBuild.verifyPackagedRelease(context);
-    },
+  await withVerifiedOutput(parsedArguments.out, async (stage) => {
+    await buildRelease([...buildArguments, "--out", stage], {
+      verifyPiDependencies: auditPiDependencies,
+      verifyPatchedSource: checksForBuild.verifyPatchedSource,
+      async verifyPackagedRelease(context) {
+        await auditClientSbom(context);
+        await checksForBuild.verifyPackagedRelease(context);
+      },
+    });
+    if (auditedCrates) {
+      const { productVersion } = await readBuildVersion(repositoryRoot);
+      verifyServiceArchive(serviceArchivePath(stage, productVersion), auditedCrates);
+    }
   });
-  if (auditedCrates) {
-    const { productVersion } = await readBuildVersion(repositoryRoot);
-    verifyServiceArchive(serviceArchivePath(parsedArguments.out, productVersion), auditedCrates);
+}
+
+// Keep existing output intact when a suite, scan or archive check fails.
+export async function withVerifiedOutput(out, verify) {
+  await mkdir(out, { recursive: true });
+  const stage = await mkdtemp(join(out, ".verifying-"));
+  try {
+    await verify(stage);
+    const names = await readdir(stage);
+    for (const name of names) await rename(join(stage, name), join(out, name));
+    console.log(`Verified release artifacts in ${out}`);
+  } finally {
+    await rm(stage, { recursive: true, force: true });
   }
 }
 

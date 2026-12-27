@@ -9,7 +9,7 @@
   },
   "engines": {
     "node": ">=24",
-    "bun": ">=1.4.4"
+    "bun": ">=1.4.5"
   },
   "scripts": {
     "build": "npm run build:application && node scripts/build-service.mjs",
@@ -61,8 +61,7 @@
   "overrides": {
     "@earendil-works/pi-coding-agent": {
       "semver": "$semver"
-    },
-    "vite": "8.2.6"
+    }
   },
   "workspaces": [
     "packages/*"

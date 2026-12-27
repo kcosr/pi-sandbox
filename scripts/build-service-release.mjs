@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "@iarna/toml";
+import { findCargo } from "./build/cargo.mjs";
 import { readBuildVersion } from "./build/version.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,7 +70,7 @@ export async function buildServiceRelease(out) {
       process.arch === "x64" ? "x86_64-unknown-linux-gnu" : "aarch64-unknown-linux-gnu";
     const compiled = new Set(
       execFileSync(
-        "cargo",
+        findCargo(),
         [
           "tree",
           "--locked",

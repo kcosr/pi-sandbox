@@ -60,7 +60,9 @@ omitting empty sections. Put required administrator actions first under
 2. Run `npm run verify:release` on the release candidate, including Linux
    qualification for the service. Follow the [testing instructions](testing.md#verification-sequence)
    for each platform. Require a successful [dependency advisory check](testing.md#dependency-advisories)
-   before tagging. Record the scan date, RustSec revision, any reviewed
+   before tagging. Check the embedded Bun release and each selected native
+   tool against upstream advisories, including the distribution's Bubblewrap
+   security updates. Record the scan date, RustSec revision, any reviewed
    exceptions, exact source commit, extension versions, payload checksums and
    check outcomes. Resolve new findings or an unavailable scanner before
    proceeding. Repeat verification if the candidate tree changes.
