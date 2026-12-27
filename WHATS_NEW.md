@@ -1,5 +1,13 @@
 # What's New
 
+## 0.16.0 - 2026-12-26
+
+### Pi 1.11.0
+
+- File tools now preserve a leading `@` and Unicode spaces in file names. For example, `@types/index.d.ts` and `types/index.d.ts` refer to different files.
+- When an MCP tool has parameter names that a model cannot accept, the agent can still use it through Code Mode if enabled. The same approval rules apply.
+- Code Mode waits for an MCP server to reconnect when its sign-in token changes.
+
 ## 0.15.1 - 2026-12-07
 
 ### Workspace modes
