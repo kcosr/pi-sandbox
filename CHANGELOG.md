@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-26
+
 ### Breaking changes
 
 - Upgrade Pi to 1.11.0. Upgrade service-configured clients and the daemon
