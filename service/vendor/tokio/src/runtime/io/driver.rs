@@ -5,7 +5,7 @@ cfg_signal_internal_and_unix! {
 cfg_io_uring! {
     mod uring;
     use uring::UringContext;
-    use crate::loom::sync::atomic::AtomicUsize;
+    use crate::sync::OnceCell;
 }
 
 use crate::io::interest::Interest;
@@ -67,7 +67,7 @@ pub(crate) struct Handle {
         feature = "fs",
         target_os = "linux",
     ))]
-    pub(crate) uring_state: AtomicUsize,
+    pub(crate) uring_probe: OnceCell<Option<io_uring::Probe>>,
 }
 
 #[derive(Debug)]
@@ -150,7 +150,7 @@ impl Driver {
                 feature = "fs",
                 target_os = "linux",
             ))]
-            uring_state: AtomicUsize::new(0),
+            uring_probe: OnceCell::new(),
         };
 
         Ok((driver, handle))
@@ -295,7 +295,14 @@ impl Handle {
         registration: &Arc<ScheduledIo>,
         source: &mut impl Source,
     ) -> io::Result<()> {
-        // Deregister the source with the OS poller **first**
+        // Deregister the source with the OS poller **first**.
+        //
+        // If `deregister` fails (for example, because the caller closed the raw
+        // file descriptor before dropping `AsyncFd`), we must NOT release the
+        // `ScheduledIo` registration. On Linux, if the file descriptor was
+        // duplicated before the original fd number was closed, the open file
+        // description remains registered in epoll with the `ScheduledIo` token
+        // pointer even though `EPOLL_CTL_DEL` fails with `EBADF`.
         self.registry.deregister(source)?;
 
         if self

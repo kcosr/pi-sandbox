@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::manifest::{Listener, Manifest, identifier};
 use crate::protocol::{CONFIG, Result, normalized, strict_json, toml_json};
 use crate::rules::{self, Principal};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde_json::{Value, json};
 
 pub(crate) fn protected_directory(path: &Path, owner: u32) -> Result<()> {
@@ -55,6 +56,16 @@ pub(crate) fn read_protected(path: &Path, max: usize, secret: bool, owner: u32) 
         return Err(CONFIG);
     }
     read_bounded(file, max)
+}
+pub(crate) fn read_certificates(path: &str, owner: u32) -> Result<Vec<CertificateDer<'static>>> {
+    let bytes = read_protected(Path::new(path), 1024 * 1024, false, owner)?;
+    let certificates = CertificateDer::pem_reader_iter(bytes.as_slice())
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| CONFIG)?;
+    if certificates.is_empty() {
+        return Err(CONFIG);
+    }
+    Ok(certificates)
 }
 fn read_bounded(file: File, max: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -179,12 +190,13 @@ fn validate_policy(value: &Value) -> Result<()> {
     {
         return Err(CONFIG);
     }
-    if let Some(paths) = value["execution"].get("command_path_prepend")
-        && !paths
+    if let Some(paths) = value["execution"].get("command_path_prepend") {
+        if !paths
             .as_array()
             .is_some_and(|a| a.iter().all(|p| p.as_str().is_some_and(normalized)))
-    {
-        return Err(CONFIG);
+        {
+            return Err(CONFIG);
+        }
     }
     keys(&value["network"], &["mode"], &[])?;
     if !["none", "local", "host"].contains(&value["network"]["mode"].as_str().ok_or(CONFIG)?) {
@@ -394,13 +406,7 @@ pub fn validate(manifest: &Manifest) -> Result<()> {
     for listener in &manifest.listeners {
         listener.validate_material_metadata(owner)?;
         if let Some(certificate) = &listener.certificate_file {
-            let bytes = read_protected(Path::new(certificate), 1024 * 1024, false, owner)?;
-            let certs = rustls_pemfile::certs(&mut bytes.as_slice())
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(|_| CONFIG)?;
-            if certs.is_empty() {
-                return Err(CONFIG);
-            }
+            read_certificates(certificate, owner)?;
         }
         let policy = policy(listener, owner)?;
         let mut catalogs =

@@ -177,6 +177,9 @@ impl<T> IdleNotifiedSet<T> {
             return None;
         }
 
+        // Declare `_old_waker` before `lock` so that it is dropped after `lock`
+        // is released, including when returning early via `?`.
+        let _old_waker;
         let mut lock = self.lists.lock();
 
         let should_update_waker = match lock.waker.as_mut() {
@@ -184,7 +187,7 @@ impl<T> IdleNotifiedSet<T> {
             None => true,
         };
         if should_update_waker {
-            lock.waker = Some(waker.clone());
+            _old_waker = lock.waker.replace(waker.clone());
         }
 
         // Pop the entry, returning None if empty.
@@ -349,7 +352,10 @@ impl<T> IdleNotifiedSet<T> {
 unsafe fn move_to_new_list<T>(from: &mut LinkedList<T>, to: &mut LinkedList<T>) {
     while let Some(entry) = from.pop_back() {
         entry.my_list.with_mut(|ptr| {
-            *ptr = List::Neither;
+            // Safety: pointer is accessed while holding the mutex.
+            unsafe {
+                *ptr = List::Neither;
+            }
         });
         to.push_front(entry);
     }
@@ -479,13 +485,13 @@ unsafe impl<T> linked_list::Link for ListEntry<T> {
     }
 
     unsafe fn from_raw(ptr: NonNull<ListEntry<T>>) -> Arc<ListEntry<T>> {
-        Arc::from_raw(ptr.as_ptr())
+        unsafe { Arc::from_raw(ptr.as_ptr()) }
     }
 
     unsafe fn pointers(
         target: NonNull<ListEntry<T>>,
     ) -> NonNull<linked_list::Pointers<ListEntry<T>>> {
-        ListEntry::addr_of_pointers(target)
+        unsafe { ListEntry::addr_of_pointers(target) }
     }
 }
 
