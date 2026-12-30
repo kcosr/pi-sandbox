@@ -478,7 +478,8 @@ prove kernel-observable properties:
   fail in offline mode;
 - host mode reaches a host-loopback listener;
 - local mode permits IPv4/IPv6 TCP/UDP loopback while host listeners, named Unix
-  sockets and external routes remain unavailable;
+  sockets and external routes remain unavailable. Only loopback may be up or
+  have an IP address, even on kernels that create inactive tunnel devices;
 - datagram socket pairs cannot reconnect to host sockets in `none` or `local`,
   with a host-mode positive control; Bun stream-pair child spawning still works;
 - a server started in one call is reachable with curl from another under local
