@@ -7,6 +7,7 @@
 - Check that only loopback is active or addressed in Linux local network tests,
   allowing inactive kernel tunnel devices. Keep the tool bundle fixture separate
   from its simulated writable workspace when temporary files live under `/work`.
+  ([#73](https://github.com/kcosr/pi-sandbox/pull/73))
 
 ## 0.16.1 - 2026-12-26
 
