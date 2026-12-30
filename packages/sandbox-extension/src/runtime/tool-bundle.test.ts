@@ -40,8 +40,9 @@ describe("trusted build-selected tool bundle", () => {
     expect(() => assertToolBundlePlacement(bundle, bundle.root, true)).toThrow(
       "sandbox_tool_bundle_workspace_overlap",
     );
+    const workspace = path.join(path.dirname(bundle.root), "workspace");
     expect(() =>
-      assertToolBundlePlacement(bundle, "/work", true, [path.join(bundle.root, "bin")]),
+      assertToolBundlePlacement(bundle, workspace, true, [path.join(bundle.root, "bin")]),
     ).toThrow("sandbox_tool_bundle_path_unavailable");
     await rm(path.join(bundle.root, "bin"), { recursive: true });
     await expect(validateToolBundle(bundle)).rejects.toThrow();

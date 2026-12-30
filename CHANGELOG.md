@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Check that only loopback is active or addressed in Linux local network tests,
+  allowing inactive kernel tunnel devices. Keep the tool bundle fixture separate
+  from its simulated writable workspace when temporary files live under `/work`.
+
 ## 0.16.1 - 2026-12-26
 
 ### Fixed

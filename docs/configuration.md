@@ -915,7 +915,9 @@ through policy denial and `host` through the shared host network; it rejects
 | `local` | Private network namespace with TCP/UDP on sandbox loopback only; no host Unix sockets |
 | `host`  | Complete host network namespace, including host loopback, LAN, and Internet           |
 
-`local` retains an isolated namespace with only loopback and no external routes.
+`local` retains an isolated namespace with no external routes. Loopback is the
+only active interface. Some kernels also list inactive tunnel devices without
+IP addresses.
 `localhost` refers to this sandbox, not the host or another Pi process. No port
 forwarding or host access is provided, even when a server binds `0.0.0.0` or `::`.
 Named Unix sockets are unavailable, including sandbox-local pathname sockets;

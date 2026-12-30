@@ -90,18 +90,43 @@ for family, address in [(socket.AF_INET, '127.0.0.1'), (socket.AF_INET6, '::1')]
     );
   });
 
-  it("has only loopback, no external routes, and a distinct persistent network namespace", async () => {
+  it("has only loopback up, no external routes, and a distinct persistent network namespace", async () => {
     const result = await python(
       "local",
       `
-import os
-interfaces = [line.split(':')[0].strip() for line in open('/proc/net/dev').readlines()[2:]]
+import errno, fcntl, os, socket, struct
+# Linux can create dormant tunnel devices in a fresh network namespace.
+# Query flags and addresses without requiring sysfs or netlink in the sandbox.
+SIOCGIFFLAGS, SIOCGIFADDR = 0x8913, 0x8915
+IFF_UP, IFF_LOOPBACK = 0x1, 0x8
+interfaces = [line.rsplit(':', 1)[0].strip() for line in open('/proc/net/dev').readlines()[2:]]
+assert 'lo' in interfaces, interfaces
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+    for name in interfaces:
+        request = struct.pack('16s24x', name.encode())
+        reply = fcntl.ioctl(probe, SIOCGIFFLAGS, request)
+        flags = struct.unpack_from('H', reply, 16)[0]
+        if name == 'lo':
+            assert flags & IFF_UP and flags & IFF_LOOPBACK, flags
+            continue
+        assert not flags & IFF_UP, name
+        try:
+            fcntl.ioctl(probe, SIOCGIFADDR, request)
+        except OSError as error:
+            assert error.errno == errno.EADDRNOTAVAIL, (name, error)
+        else:
+            raise AssertionError(f'{name} has an IPv4 address')
+try:
+    addresses = open('/proc/net/if_inet6').read().splitlines()
+except FileNotFoundError:
+    addresses = []
+for address in addresses:
+    assert address.split()[-1] == 'lo', address
 routes = open('/proc/net/route').read().splitlines()[1:]
 try:
     ipv6 = open('/proc/net/ipv6_route').read().splitlines()
 except FileNotFoundError:
     ipv6 = []
-assert interfaces == ['lo'], interfaces
 assert routes == [], routes
 for route in ipv6:
     fields = route.split()

@@ -680,8 +680,8 @@ separate host authority.
 
 For Bubblewrap tools, the required administrative mode is `none`, `local`, or `host`.
 `none` creates a private network namespace and denies `socket`. `local` retains
-that namespace, with loopback only, and allows IPv4/IPv6 TCP/UDP sockets. There
-are no external routes, host access or forwarding. `host` shares the
+that namespace and allows IPv4/IPv6 TCP/UDP sockets on loopback, the only active
+interface. There are no external routes, host access or forwarding. `host` shares the
 complete host network namespace and permits socket creation, including host
 loopback, LAN, Internet, and reachable Unix-domain services. Bubblewrap does not
 provide destination filtering, and Pi Sandbox exposes no filtered network mode.
